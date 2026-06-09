@@ -1,7 +1,9 @@
 # MY Transit Live
 
 Search Malaysia's public transport (KTMB rail, Prasarana LRT/MRT/Monorail/Bus,
-BAS.MY stage buses) and track buses and trains in **real time** on a map.
+BAS.MY stage buses) and track buses and trains in **real time** on a map — plus
+an **AR camera view** that overlays nearby vehicles by compass bearing and
+distance within a selectable radius.
 
 Powered entirely by the free [data.gov.my Open API](https://developer.data.gov.my/)
 GTFS (static schedules) and GTFS-Realtime (live vehicle positions) feeds.
@@ -122,6 +124,8 @@ automatically. Coverage includes:
 - **Search** — min-length debounce, route/stop results, clicking a result sets
   the active feed and requests detail, clearing the query.
 - **Geolocation** — locate-me control present and auto-snap on load.
+- **AR view** — opens a camera dialog, lists nearby vehicles within the chosen
+  radius (compass-fallback path), and closes again.
 
 ## API reference
 

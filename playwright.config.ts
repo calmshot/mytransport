@@ -17,13 +17,16 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:3000",
     trace: "on-first-retry",
-    // Software WebGL so MapLibre initialises in headless Chromium.
+    // Software WebGL so MapLibre initialises in headless Chromium, plus a fake
+    // camera so the AR view's getUserMedia succeeds without real hardware.
     launchOptions: {
       args: [
         "--enable-unsafe-swiftshader",
         "--use-gl=angle",
         "--use-angle=swiftshader",
         "--ignore-gpu-blocklist",
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
       ],
     },
   },

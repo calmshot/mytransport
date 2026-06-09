@@ -10,6 +10,8 @@ const TransitMap = dynamic(() => import("@/components/TransitMap"), {
   loading: () => <div className="h-full w-full bg-slate-100" />,
 });
 
+const ARView = dynamic(() => import("@/components/ARView"), { ssr: false });
+
 interface Feed {
   feedKey: string;
   name: string;
@@ -56,6 +58,7 @@ export default function TransitExplorer() {
   } | null>(null);
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [arOpen, setArOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/agencies")
@@ -283,6 +286,15 @@ export default function TransitExplorer() {
               <span>No realtime feed for this service (schedule only).</span>
             )}
           </div>
+
+          {activeFeedDef?.hasRealtime && (
+            <button
+              onClick={() => setArOpen(true)}
+              className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              AR View (camera)
+            </button>
+          )}
         </div>
 
         <p className="mt-auto text-[11px] leading-relaxed text-slate-400">
@@ -301,6 +313,14 @@ export default function TransitExplorer() {
           vehicleType={activeFeedDef?.type ?? "bus"}
         />
       </main>
+
+      {arOpen && (
+        <ARView
+          vehicles={vehicles}
+          vehicleType={activeFeedDef?.type ?? "bus"}
+          onClose={() => setArOpen(false)}
+        />
+      )}
     </div>
   );
 }
