@@ -261,7 +261,7 @@ export default function TransitExplorer() {
                 {fetchedAt && (
                   <> · updated {Math.max(0, Math.round((nowMs - fetchedAt) / 1000))}s ago</>
                 )}
-                {stale && (
+                {stale && fetchedAt != null && nowMs - fetchedAt > 60_000 && (
                   <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
                     cached
                   </span>

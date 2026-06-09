@@ -20,17 +20,24 @@ body {
 
 /* Realtime vehicle markers */
 .veh-marker {
-  width: 18px;
-  height: 18px;
+  width: 26px;
+  height: 26px;
   cursor: pointer;
 }
 .veh-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   border-radius: 50%;
   border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-  transition: transform 0.4s linear;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.veh-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 .veh-bus {
   background: #16a34a;
