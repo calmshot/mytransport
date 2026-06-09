@@ -140,6 +140,7 @@ const STOP_DETAIL = {
   feedName: "KTMB (Rail)",
   stop: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.134167, lon: 101.686111 },
   now: "12:00:00",
+  serviceFiltered: true,
   routes: [
     { feedKey: "ktmb", routeId: "KTM1", shortName: "KTM1", longName: "Seremban Line", type: 2, color: null },
   ],

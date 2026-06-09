@@ -49,6 +49,7 @@ interface StopInfo {
   feedName?: string;
   stop: { stopId: string; name: string | null; lat: number | null; lon: number | null };
   now: string;
+  serviceFiltered?: boolean;
   departures: StopDeparture[];
 }
 
@@ -344,7 +345,9 @@ export default function TransitExplorer() {
               </ul>
             )}
             <p className="mt-2 text-[10px] text-slate-400">
-              Times are scheduled (not live) and may include other service days.
+              {stopInfo.serviceFiltered
+                ? "Scheduled times for today's service (not live). Holidays not yet applied."
+                : "Scheduled times (not live); may include other service days."}
             </p>
           </div>
         )}

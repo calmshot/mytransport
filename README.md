@@ -143,6 +143,11 @@ automatically. Coverage includes:
 - data.gov.my currently exposes **vehicle positions only** — no trip updates or
   service alerts (promised by them for 2026), so live ETAs aren't available;
   schedules come from the static feed.
+- Stop departures are filtered to **today's service** via the GTFS `calendar`
+  (weekday + date range, Malaysia time). GTFS `calendar_dates` exceptions
+  (public holidays / special days) are **not yet loaded**, so holiday
+  adjustments aren't reflected; feeds with no/expired calendar fall back to
+  showing all scheduled times.
 - Free Postgres storage is finite; `stop_times` (especially RapidKL) is the main
   consumer. Prune to active services if you hit limits.
 
