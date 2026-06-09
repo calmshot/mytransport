@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import maplibregl, { Map as MlMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Vehicle } from "@/lib/realtime";
@@ -43,6 +43,52 @@ export default function TransitMap({
   const mapRef = useRef<MlMap | null>(null);
   const markersRef = useRef<Map<string, Marker>>(new Map());
   const readyRef = useRef(false);
+  // Latest props mirrored into refs so the stable renderMarkers callback (and
+  // the map "load" handler) always see current data without re-subscribing.
+  const vehiclesRef = useRef<Vehicle[]>([]);
+  const vehicleTypeRef = useRef(vehicleType);
+
+  // Sync vehicle markers on the map against the latest vehicles. Safe to call
+  // any time; recreates markers if markersRef was cleared (e.g. after the map
+  // was torn down and rebuilt under React Strict Mode).
+  const renderMarkers = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const markers = markersRef.current;
+    const vt = vehicleTypeRef.current;
+    const seen = new Set<string>();
+
+    for (const v of vehiclesRef.current) {
+      seen.add(v.id);
+      const existing = markers.get(v.id);
+      if (existing) {
+        existing.setLngLat([v.lon, v.lat]);
+      } else {
+        const el = document.createElement("div");
+        el.className = "veh-marker";
+        const inner = document.createElement("div");
+        inner.className = `veh-icon veh-${vt}`;
+        inner.innerHTML = GLYPH[vt];
+        el.appendChild(inner);
+        const marker = new maplibregl.Marker({ element: el })
+          .setLngLat([v.lon, v.lat])
+          .setPopup(
+            new maplibregl.Popup({ offset: 12 }).setText(
+              `${v.label ?? v.id}${v.routeId ? ` · route ${v.routeId}` : ""}`,
+            ),
+          )
+          .addTo(map);
+        markers.set(v.id, marker);
+      }
+    }
+
+    for (const [id, marker] of markers) {
+      if (!seen.has(id)) {
+        marker.remove();
+        markers.delete(id);
+      }
+    }
+  }, []);
 
   // Init map once.
   useEffect(() => {
@@ -103,14 +149,20 @@ export default function TransitMap({
           "circle-stroke-width": 2,
         },
       });
+      // Re-apply any markers (covers the map being rebuilt under Strict Mode).
+      renderMarkers();
     });
     mapRef.current = map;
+    const markers = markersRef.current;
     return () => {
       map.remove();
       mapRef.current = null;
       readyRef.current = false;
+      // The map's DOM (including marker elements) is gone; drop stale handles
+      // so markers are recreated cleanly on the next map.
+      markers.clear();
     };
-  }, []);
+  }, [renderMarkers]);
 
   // Update route shape + stops.
   useEffect(() => {
@@ -161,46 +213,12 @@ export default function TransitMap({
     if (map && flyTo) map.flyTo({ center: flyTo, zoom: 14 });
   }, [flyTo]);
 
-  // Update vehicle markers, diffing against existing ones so markers persist
-  // (and their CSS transition can smooth the hop) between polls.
+  // Mirror the latest props into refs and sync markers on the map.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const markers = markersRef.current;
-    const seen = new Set<string>();
-
-    for (const v of vehicles) {
-      seen.add(v.id);
-      const existing = markers.get(v.id);
-      if (existing) {
-        existing.setLngLat([v.lon, v.lat]);
-      } else {
-        const el = document.createElement("div");
-        el.className = "veh-marker";
-        const inner = document.createElement("div");
-        inner.className = `veh-icon veh-${vehicleType}`;
-        inner.innerHTML = GLYPH[vehicleType];
-        el.appendChild(inner);
-        const marker = new maplibregl.Marker({ element: el })
-          .setLngLat([v.lon, v.lat])
-          .setPopup(
-            new maplibregl.Popup({ offset: 12 }).setText(
-              `${v.label ?? v.id}${v.routeId ? ` · route ${v.routeId}` : ""}`,
-            ),
-          )
-          .addTo(map);
-        markers.set(v.id, marker);
-      }
-    }
-
-    // Remove vehicles no longer present in the feed.
-    for (const [id, marker] of markers) {
-      if (!seen.has(id)) {
-        marker.remove();
-        markers.delete(id);
-      }
-    }
-  }, [vehicles, vehicleType]);
+    vehiclesRef.current = vehicles;
+    vehicleTypeRef.current = vehicleType;
+    renderMarkers();
+  }, [vehicles, vehicleType, renderMarkers]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

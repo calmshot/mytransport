@@ -1,0 +1,100 @@
+import { test, expect } from "@playwright/test";
+import { setupMocks, VEHICLES_BY_FEED } from "./mocks";
+
+test.describe("Realtime vehicles", () => {
+  test("renders a marker per vehicle for the default (rail) feed", async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await page.goto("/");
+
+    const expected = VEHICLES_BY_FEED["ktmb"].length;
+    await expect(page.locator(".veh-marker")).toHaveCount(expected);
+    // Rail feed -> rail-styled icons.
+    await expect(page.locator(".veh-icon.veh-rail")).toHaveCount(expected);
+    await expect(page.locator(".veh-icon.veh-bus")).toHaveCount(0);
+  });
+
+  test("shows the live vehicle count", async ({ page }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await expect(page.getByText(/\d+ vehicles? live/)).toContainText(
+      `${VEHICLES_BY_FEED["ktmb"].length} vehicles live`,
+    );
+    await expect(page.getByText(/updated \d+s ago/)).toBeVisible();
+  });
+
+  test("switching to a bus feed swaps markers and icon style", async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await expect(page.locator(".veh-marker")).toHaveCount(
+      VEHICLES_BY_FEED["ktmb"].length,
+    );
+
+    await page.locator("select").selectOption("prasarana-rapid-bus-kl");
+
+    const busCount = VEHICLES_BY_FEED["prasarana-rapid-bus-kl"].length;
+    await expect(page.locator(".veh-marker")).toHaveCount(busCount);
+    await expect(page.locator(".veh-icon.veh-bus")).toHaveCount(busCount);
+    await expect(page.locator(".veh-icon.veh-rail")).toHaveCount(0);
+  });
+
+  test("clicking a marker shows its popup", async ({ page }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await page.locator(".veh-marker").first().click();
+    await expect(page.locator(".maplibregl-popup")).toBeVisible();
+    // KTMB first vehicle label + route from fixtures.
+    await expect(page.locator(".maplibregl-popup")).toContainText("Train 1");
+    await expect(page.locator(".maplibregl-popup")).toContainText("KTM1");
+  });
+
+  test("schedule-only feed shows no markers and an explanatory message", async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await page.locator("select").selectOption("prasarana-rapid-rail-kl");
+
+    await expect(page.locator(".veh-marker")).toHaveCount(0);
+    await expect(
+      page.getByText(/No realtime feed for this service/i),
+    ).toBeVisible();
+  });
+
+  test("shows the cached badge only when data is genuinely stale (>60s old)", async ({
+    page,
+  }) => {
+    await setupMocks(page, {
+      vehiclesOverride: (feedKey) => ({
+        feedKey,
+        vehicles: VEHICLES_BY_FEED[feedKey] ?? [],
+        // 2 minutes old => should be flagged as cached.
+        fetchedAt: Date.now() - 120_000,
+        stale: true,
+      }),
+    });
+    await page.goto("/");
+    await expect(page.getByText("cached", { exact: true })).toBeVisible();
+  });
+
+  test("does NOT show the cached badge for fresh data even if stale flag set", async ({
+    page,
+  }) => {
+    await setupMocks(page, {
+      vehiclesOverride: (feedKey) => ({
+        feedKey,
+        vehicles: VEHICLES_BY_FEED[feedKey] ?? [],
+        fetchedAt: Date.now(), // fresh
+        stale: true,
+      }),
+    });
+    await page.goto("/");
+    await expect(page.locator(".veh-marker")).toHaveCount(
+      VEHICLES_BY_FEED["ktmb"].length,
+    );
+    await expect(page.getByText("cached", { exact: true })).toHaveCount(0);
+  });
+});

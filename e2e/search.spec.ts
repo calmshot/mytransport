@@ -1,0 +1,68 @@
+import { test, expect } from "@playwright/test";
+import { setupMocks } from "./mocks";
+
+test.describe("Search", () => {
+  test.beforeEach(async ({ page }) => {
+    await setupMocks(page);
+    await page.goto("/");
+  });
+
+  test("does not search for fewer than 2 characters", async ({ page }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("k");
+    // Give the debounce time to (not) fire.
+    await page.waitForTimeout(500);
+    await expect(page.getByText("Routes", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Stops", { exact: true })).toHaveCount(0);
+  });
+
+  test("shows route and stop results for a query", async ({ page }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+
+    await expect(page.getByText("Routes", { exact: true })).toBeVisible();
+    await expect(page.getByText("Stops", { exact: true })).toBeVisible();
+
+    // Route result from fixtures.
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+    // Stop result(s) from fixtures.
+    await expect(page.getByText("KL SENTRAL").first()).toBeVisible();
+  });
+
+  test("clicking a route result requests route detail and sets the active feed", async ({
+    page,
+  }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+
+    const routeReq = page.waitForRequest(/\/api\/routes\/.+/);
+    await page.getByRole("button", { name: /KL Sentral ~ Parlimen/ }).click();
+    await routeReq;
+
+    // Route belongs to the Rapid Bus KL feed, so the active feed switches to it.
+    await expect(page.locator("select")).toHaveValue("prasarana-rapid-bus-kl");
+  });
+
+  test("clicking a stop result selects the stop's feed", async ({ page }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+
+    // First stop result is the KTMB KL SENTRAL stop.
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+
+    await expect(page.locator("select")).toHaveValue("ktmb");
+  });
+
+  test("clearing the query removes results", async ({ page }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+
+    await input.fill("");
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
+  });
+});

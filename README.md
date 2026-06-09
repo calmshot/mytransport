@@ -100,6 +100,29 @@ daily and can be triggered manually.
 > The Vercel cron (`/api/cron/etl`) is a light trigger/health hook; the heavy
 > lifting is intentionally delegated to GitHub Actions.
 
+## Testing
+
+End-to-end UI tests use [Playwright](https://playwright.dev) (specs in `e2e/`).
+
+```bash
+npx playwright install chromium   # once
+npm run test:e2e
+```
+
+The tests **mock every `/api/*` response and the MapLibre style** (`e2e/mocks.ts`),
+so they are deterministic and need neither the database, the rate-limited
+data.gov.my API, nor external map tiles. Playwright starts the dev server
+automatically. Coverage includes:
+
+- **Layout** — header, search input, map init (zoom + geolocate controls),
+  feed dropdown grouped by operator, default active feed.
+- **Realtime** — one marker per vehicle, bus vs rail icon styling, live count,
+  feed switching, marker popups, "schedule only" feeds, and the "cached" badge
+  only appearing when data is genuinely >60s old.
+- **Search** — min-length debounce, route/stop results, clicking a result sets
+  the active feed and requests detail, clearing the query.
+- **Geolocation** — locate-me control present and auto-snap on load.
+
 ## API reference
 
 | Endpoint | Description |

@@ -1,0 +1,196 @@
+import type { Page, Route } from "@playwright/test";
+
+/**
+ * Deterministic fixtures + network mocking for the transit UI E2E tests.
+ *
+ * We intercept:
+ *  - the MapLibre style (so the map loads offline, with no external tiles), and
+ *  - every `/api/*` endpoint the frontend calls.
+ *
+ * This isolates the UI from the database and the rate-limited data.gov.my API.
+ */
+
+// A minimal but valid MapLibre style: loads instantly, fetches nothing external,
+// and still fires the map "load" event so route layers/sources can be added.
+const MINIMAL_STYLE = {
+  version: 8,
+  name: "test",
+  sources: {},
+  layers: [
+    {
+      id: "bg",
+      type: "background",
+      paint: { "background-color": "#e5e7eb" },
+    },
+  ],
+};
+
+export const FEEDS = [
+  {
+    feedKey: "ktmb",
+    name: "KTMB (Rail)",
+    operator: "KTMB",
+    region: "Nationwide",
+    type: "rail",
+    hasRealtime: true,
+  },
+  {
+    feedKey: "prasarana-rapid-rail-kl",
+    name: "Rapid Rail KL (LRT/MRT/Monorail)",
+    operator: "Prasarana",
+    region: "Klang Valley",
+    type: "rail",
+    hasRealtime: false, // schedule only
+  },
+  {
+    feedKey: "prasarana-rapid-bus-kl",
+    name: "Rapid Bus KL",
+    operator: "Prasarana",
+    region: "Klang Valley",
+    type: "bus",
+    hasRealtime: true,
+  },
+  {
+    feedKey: "mybas-johor",
+    name: "BAS.MY Johor Bahru",
+    operator: "BAS.MY",
+    region: "Johor Bahru",
+    type: "bus",
+    hasRealtime: true,
+  },
+];
+
+const KTMB_VEHICLES = [
+  { id: "T001", lat: 3.14, lon: 101.69, bearing: 90, speed: 12, routeId: "KTM1", label: "Train 1" },
+  // Far from Train 1 (Penang) so markers don't overlap at the nationwide zoom.
+  { id: "T002", lat: 5.41, lon: 100.33, bearing: 180, speed: 0, routeId: "KTM2", label: "Train 2" },
+];
+
+const RAPID_BUS_KL_VEHICLES = [
+  { id: "B001", lat: 3.15, lon: 101.70, bearing: 45, speed: 8, routeId: "T851", label: "JXK001" },
+  { id: "B002", lat: 3.13, lon: 101.68, bearing: 120, speed: 20, routeId: "T851", label: "JXK002" },
+  { id: "B003", lat: 3.12, lon: 101.69, bearing: 0, speed: 5, routeId: "U6418", label: "JXK003" },
+];
+
+export const VEHICLES_BY_FEED: Record<string, typeof KTMB_VEHICLES> = {
+  ktmb: KTMB_VEHICLES,
+  "prasarana-rapid-bus-kl": RAPID_BUS_KL_VEHICLES,
+  "mybas-johor": [
+    { id: "J001", lat: 1.49, lon: 103.74, bearing: 30, speed: 10, routeId: "P101", label: "JHR1" },
+  ],
+};
+
+export const SEARCH_RESULT = {
+  routes: [
+    {
+      feedKey: "prasarana-rapid-bus-kl",
+      routeId: "T8510",
+      shortName: "T851",
+      longName: "KL Sentral ~ Parlimen",
+      type: 3,
+      feedName: "Rapid Bus KL",
+    },
+  ],
+  stops: [
+    {
+      feedKey: "ktmb",
+      stopId: "19100",
+      name: "KL SENTRAL",
+      lat: 3.134167,
+      lon: 101.686111,
+      feedName: "KTMB (Rail)",
+    },
+    {
+      feedKey: "prasarana-rapid-bus-kl",
+      stopId: "1001511",
+      name: "KL SENTRAL",
+      lat: 3.133649,
+      lon: 101.685557,
+      feedName: "Rapid Bus KL",
+    },
+  ],
+};
+
+const ROUTE_DETAIL = {
+  feedKey: "prasarana-rapid-bus-kl",
+  feedName: "Rapid Bus KL",
+  route: {
+    feedKey: "prasarana-rapid-bus-kl",
+    routeId: "T8510",
+    shortName: "T851",
+    longName: "KL Sentral ~ Parlimen",
+    type: 3,
+    color: null,
+  },
+  tripCount: 12,
+  shape: [
+    { lat: 3.1336, lon: 101.6855 },
+    { lat: 3.1402, lon: 101.6901 },
+    { lat: 3.1455, lon: 101.6952 },
+  ],
+  stops: [
+    { stopId: "1001511", name: "KL SENTRAL", lat: 3.1336, lon: 101.6855, seq: 1 },
+    { stopId: "1001512", name: "MUZIUM NEGARA", lat: 3.1402, lon: 101.6901, seq: 2 },
+    { stopId: "1001513", name: "PARLIMEN", lat: 3.1455, lon: 101.6952, seq: 3 },
+  ],
+};
+
+const STOP_DETAIL = {
+  feedKey: "ktmb",
+  feedName: "KTMB (Rail)",
+  stop: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.134167, lon: 101.686111 },
+  now: "12:00:00",
+  routes: [],
+  departures: [],
+};
+
+function json(route: Route, body: unknown) {
+  return route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+}
+
+export interface MockOptions {
+  /** Override the /api/vehicles response (e.g. to test the stale/cached badge). */
+  vehiclesOverride?: (feedKey: string) => unknown;
+}
+
+/**
+ * Install all network mocks on a page. Call BEFORE page.goto().
+ */
+export async function setupMocks(page: Page, opts: MockOptions = {}) {
+  // MapLibre style.
+  await page.route(/tiles\.openfreemap\.org\/.*/, (route) => json(route, MINIMAL_STYLE));
+
+  // Agencies / feed list.
+  await page.route("**/api/agencies", (route) => json(route, { feeds: FEEDS }));
+
+  // Realtime vehicles.
+  await page.route("**/api/vehicles**", (route) => {
+    const url = new URL(route.request().url());
+    const feedKey = url.searchParams.get("feed") ?? "";
+    if (opts.vehiclesOverride) {
+      return json(route, opts.vehiclesOverride(feedKey));
+    }
+    return json(route, {
+      feedKey,
+      vehicles: VEHICLES_BY_FEED[feedKey] ?? [],
+      fetchedAt: Date.now(),
+      stale: false,
+    });
+  });
+
+  // Search.
+  await page.route("**/api/search**", (route) => {
+    const url = new URL(route.request().url());
+    const q = (url.searchParams.get("q") ?? "").trim();
+    if (q.length < 2) return json(route, { routes: [], stops: [] });
+    return json(route, SEARCH_RESULT);
+  });
+
+  // Route + stop details.
+  await page.route("**/api/routes/**", (route) => json(route, ROUTE_DETAIL));
+  await page.route("**/api/stops/**", (route) => json(route, STOP_DETAIL));
+}
