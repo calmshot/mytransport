@@ -111,7 +111,7 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
     };
   }, []);
 
-  // User position (live).
+  // User position: immediate fix via getCurrentPosition, then live updates.
   useEffect(() => {
     if (!navigator.geolocation) {
       const t = setTimeout(
@@ -120,11 +120,16 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
       );
       return () => clearTimeout(t);
     }
-    const id = navigator.geolocation.watchPosition(
-      (p) => setPos({ lat: p.coords.latitude, lon: p.coords.longitude }),
-      () => setGeoError("Location permission denied."),
-      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
-    );
+    const onPos = (p: GeolocationPosition) =>
+      setPos({ lat: p.coords.latitude, lon: p.coords.longitude });
+    const onErr = () => setGeoError("Location permission denied.");
+    const opts: PositionOptions = {
+      enableHighAccuracy: true,
+      maximumAge: 5_000,
+      timeout: 15_000,
+    };
+    navigator.geolocation.getCurrentPosition(onPos, onErr, opts);
+    const id = navigator.geolocation.watchPosition(onPos, onErr, opts);
     return () => navigator.geolocation.clearWatch(id);
   }, []);
 

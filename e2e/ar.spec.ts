@@ -37,8 +37,11 @@ test.describe("AR view", () => {
     await page.getByRole("button", { name: /AR View/ }).click();
     const dialog = page.getByRole("dialog", { name: "AR transit view" });
 
-    // No device orientation in headless => fallback list is shown.
-    await expect(dialog.getByTestId("ar-status")).toContainText(/within/i);
+    // No device orientation in headless => fallback list is shown. Allow time
+    // for the geolocation watch to deliver the first position.
+    await expect(dialog.getByTestId("ar-status")).toContainText(/within/i, {
+      timeout: 15_000,
+    });
     // Default 1 km radius => Train 1 only.
     await expect(dialog.getByTestId("ar-list-item")).toHaveCount(1);
 

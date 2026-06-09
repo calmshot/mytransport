@@ -37,7 +37,32 @@ interface StopResult {
   feedName: string;
 }
 
+interface StopDeparture {
+  tripId: string;
+  departure: string | null;
+  routeId: string;
+  headsign: string | null;
+  route: { shortName: string | null; longName: string | null } | null;
+}
+interface StopInfo {
+  feedKey: string;
+  feedName?: string;
+  stop: { stopId: string; name: string | null; lat: number | null; lon: number | null };
+  now: string;
+  departures: StopDeparture[];
+}
+
 const POLL_MS = 30_000;
+
+/** "HH:MM:SS" (GTFS, may exceed 24h) -> "HH:MM" with a "+1" day marker. */
+function fmtTime(t: string | null): string {
+  if (!t) return "--:--";
+  const [h, m] = t.split(":");
+  let hh = parseInt(h, 10);
+  const nextDay = hh >= 24;
+  if (nextDay) hh -= 24;
+  return `${String(hh).padStart(2, "0")}:${m}${nextDay ? " +1" : ""}`;
+}
 
 export default function TransitExplorer() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
@@ -57,6 +82,7 @@ export default function TransitExplorer() {
     name: string | null;
   } | null>(null);
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
+  const [stopInfo, setStopInfo] = useState<StopInfo | null>(null);
   const [searching, setSearching] = useState(false);
   const [arOpen, setArOpen] = useState(false);
 
@@ -140,12 +166,14 @@ export default function TransitExplorer() {
     if (clearOverlays) {
       setRoute(null);
       setSelectedStop(null);
+      setStopInfo(null);
     }
   }
 
   async function openRoute(r: RouteResult) {
     selectFeed(r.feedKey);
     setSelectedStop(null);
+    setStopInfo(null);
     const res = await fetch(
       `/api/routes/${encodeURIComponent(r.feedKey)}/${encodeURIComponent(r.routeId)}`,
     );
@@ -153,13 +181,32 @@ export default function TransitExplorer() {
     setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
   }
 
-  function openStop(s: StopResult) {
+  async function openStop(s: StopResult) {
     selectFeed(s.feedKey);
     if (s.lat != null && s.lon != null) {
       setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
       setFlyTo([s.lon, s.lat]);
     }
+    try {
+      const res = await fetch(
+        `/api/stops/${encodeURIComponent(s.feedKey)}/${encodeURIComponent(s.stopId)}`,
+      );
+      const data = await res.json();
+      setStopInfo(data);
+    } catch {
+      setStopInfo(null);
+    }
   }
+
+  // Upcoming scheduled departures for the selected stop (from "now"; falls back
+  // to all if none remain today).
+  const upcoming = useMemo<StopDeparture[]>(() => {
+    if (!stopInfo) return [];
+    const future = stopInfo.departures.filter(
+      (d) => d.departure && d.departure >= stopInfo.now,
+    );
+    return (future.length ? future : stopInfo.departures).slice(0, 20);
+  }, [stopInfo]);
 
   const operators = useMemo(() => {
     const map = new Map<string, Feed[]>();
@@ -244,6 +291,63 @@ export default function TransitExplorer() {
             </div>
           )}
         </div>
+
+        {/* Selected stop: scheduled departures */}
+        {stopInfo && (
+          <div className="rounded-md border border-slate-200 p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {stopInfo.stop.name ?? stopInfo.stop.stopId}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {stopInfo.feedName} · scheduled departures
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setStopInfo(null);
+                  setSelectedStop(null);
+                }}
+                aria-label="Clear stop"
+                className="text-xs text-slate-400 hover:text-slate-700"
+              >
+                ✕
+              </button>
+            </div>
+
+            {upcoming.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-400">
+                No scheduled departures found for this stop.
+              </p>
+            ) : (
+              <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+                {upcoming.map((d) => (
+                  <li
+                    key={`${d.tripId}:${d.departure}`}
+                    data-testid="departure-row"
+                    className="flex items-center justify-between gap-2 text-sm"
+                  >
+                    <span className="min-w-0 truncate">
+                      <span className="font-medium text-slate-900">
+                        {d.route?.shortName ?? d.routeId}
+                      </span>
+                      {d.headsign && (
+                        <span className="text-slate-500"> {d.headsign}</span>
+                      )}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-slate-700">
+                      {fmtTime(d.departure)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-[10px] text-slate-400">
+              Times are scheduled (not live) and may include other service days.
+            </p>
+          </div>
+        )}
 
         {/* Feed selector */}
         <div>

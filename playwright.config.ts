@@ -13,6 +13,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
+  // This suite is heavy (WebGL maps + fake camera per test); too many parallel
+  // workers starves async browser callbacks (e.g. geolocation). Cap it.
+  workers: process.env.CI ? 2 : 4,
   reporter: process.env.CI ? "github" : [["list"]],
   use: {
     baseURL: "http://localhost:3000",

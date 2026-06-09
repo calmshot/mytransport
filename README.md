@@ -122,7 +122,8 @@ automatically. Coverage includes:
   feed switching, marker popups, "schedule only" feeds, and the "cached" badge
   only appearing when data is genuinely >60s old.
 - **Search** — min-length debounce, route/stop results, clicking a result sets
-  the active feed and requests detail, clearing the query.
+  the active feed and requests detail, clicking a stop shows its upcoming
+  scheduled departures, clearing the query.
 - **Geolocation** — locate-me control present and auto-snap on load.
 - **AR view** — opens a camera dialog, lists nearby vehicles within the chosen
   radius (compass-fallback path), and closes again.

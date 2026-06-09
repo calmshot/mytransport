@@ -140,8 +140,15 @@ const STOP_DETAIL = {
   feedName: "KTMB (Rail)",
   stop: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.134167, lon: 101.686111 },
   now: "12:00:00",
-  routes: [],
-  departures: [],
+  routes: [
+    { feedKey: "ktmb", routeId: "KTM1", shortName: "KTM1", longName: "Seremban Line", type: 2, color: null },
+  ],
+  departures: [
+    // Before "now" — should be filtered out of the upcoming list.
+    { tripId: "t0", departure: "11:30:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
+    { tripId: "t1", departure: "12:15:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
+    { tripId: "t2", departure: "12:45:00", routeId: "KTM1", headsign: "Batu Caves", route: { shortName: "KTM1", longName: "Seremban Line" } },
+  ],
 };
 
 function json(route: Route, body: unknown) {

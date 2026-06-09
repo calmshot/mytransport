@@ -61,6 +61,29 @@ test.describe("Search", () => {
     await expect(page.locator(".stop-pin")).toHaveCount(1);
   });
 
+  test("clicking a stop shows its upcoming scheduled departures", async ({
+    page,
+  }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+
+    // Stop name heading + only the two future departures (11:30 is filtered).
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("departure-row")).toHaveCount(2);
+    await expect(page.getByText("12:15")).toBeVisible();
+    await expect(page.getByText("12:45")).toBeVisible();
+
+    // Clearing the stop hides the panel.
+    await page.getByRole("button", { name: "Clear stop" }).click();
+    await expect(page.getByTestId("departure-row")).toHaveCount(0);
+  });
+
   test("clearing the query removes results", async ({ page }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");
