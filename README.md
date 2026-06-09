@@ -1,36 +1,125 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MY Transit Live
 
-## Getting Started
+Search Malaysia's public transport (KTMB rail, Prasarana LRT/MRT/Monorail/Bus,
+BAS.MY stage buses) and track buses and trains in **real time** on a map.
 
-First, run the development server:
+Powered entirely by the free [data.gov.my Open API](https://developer.data.gov.my/)
+GTFS (static schedules) and GTFS-Realtime (live vehicle positions) feeds.
+Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## How it works (and why)
+
+The data.gov.my transport APIs have two properties that shape the whole design:
+
+1. **Rate limit: 4 requests/minute** per API category (returns `429` if exceeded),
+   shared across all your users.
+2. **Realtime is protobuf, updated ~30s, with no CORS** — the browser can't call
+   it directly.
+
+So the browser never touches data.gov.my. Instead:
+
+```
+Browser ──► Next.js API routes ──► (cache + global rate limiter) ──► data.gov.my
+            │                        Upstash Redis / in-memory
+            └─► Postgres (GTFS static, loaded daily by a cron/ETL job)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **`/api/vehicles?feed=…`** fetches the protobuf, decodes it to JSON, and caches
+  it ~30s. A global token bucket guarantees we never exceed 4 req/min upstream;
+  if we're throttled we serve a slightly stale snapshot. On-demand polling means
+  we only ever fetch the feed the user is currently viewing.
+- **GTFS static** (a ZIP of CSVs, large for RapidKL) is pre-loaded into Postgres
+  once a day by an ETL job. Search, route shapes, stops, and schedules are all
+  served from Postgres.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Tech stack
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Next.js (App Router, TypeScript) — frontend + API routes in one deploy
+- MapLibre GL JS + OpenFreeMap tiles (no API key)
+- Drizzle ORM + Postgres (Neon or Supabase free tier)
+- `gtfs-realtime-bindings` for protobuf decoding
+- Upstash Redis (free) for cross-invocation cache + global rate limiting
 
-## Learn More
+## Local setup
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm install
+cp .env.example .env          # fill in DATABASE_URL (Upstash optional locally)
+npm run db:push               # create tables in Postgres
+npm run etl                   # load all GTFS feeds (slow; rate-limited to 4/min)
+# or load a subset first:
+npm run etl ktmb prasarana-rapid-bus-kl
+npm run dev                   # http://localhost:3000
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+> Without Upstash configured, caching/rate-limiting fall back to in-process
+> memory — fine for a single `next dev`, not for serverless production.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Environment variables
 
-## Deploy on Vercel
+| Var | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres (use the **pooled** connection URL) |
+| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | prod | Shared realtime cache + rate limiter |
+| `CRON_SECRET` | optional | Protects `/api/cron/etl` |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Feeds
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+All data.gov.my feeds are registered in [`src/lib/agencies.ts`](src/lib/agencies.ts):
+KTMB, Prasarana (rapid-rail-kl, rapid-bus-kl, rapid-bus-mrtfeeder,
+rapid-bus-penang, rapid-bus-kuantan) and BAS.MY (Kangar, Alor Setar, Kota Bharu,
+Kuala Terengganu, Ipoh, Seremban A/B, Melaka, Johor Bahru, Kuching).
+
+Notes baked into the registry:
+- `prasarana-rapid-rail-kl` has schedules but **no stable realtime feed** yet —
+  the UI shows it as "schedule only".
+- Penang realtime trip IDs are prefixed; Penang/Kuantan may have unmatched
+  trip/route IDs (legacy operator systems). Treated as best-effort.
+
+## Deployment (free tier)
+
+### 1. Database — Neon or Supabase
+Create a free Postgres project, copy the **pooled** connection string into
+`DATABASE_URL`, then run `npm run db:push` (locally, pointed at it).
+
+### 2. Cache — Upstash Redis
+Create a free Redis database; copy `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN`.
+
+### 3. App — Vercel
+Import the repo, set the env vars above. The app + all API routes deploy as one
+project. `vercel.json` registers a daily cron at 04:00 MYT.
+
+### 4. Daily ETL — GitHub Actions (recommended)
+Loading **all** feeds exceeds Vercel's serverless time limit and the 4 req/min
+static limit, so the full ETL runs from GitHub Actions (no timeout). Add a repo
+secret `DATABASE_URL`; the workflow in
+[`.github/workflows/etl.yml`](.github/workflows/etl.yml) runs `npm run etl`
+daily and can be triggered manually.
+
+> The Vercel cron (`/api/cron/etl`) is a light trigger/health hook; the heavy
+> lifting is intentionally delegated to GitHub Actions.
+
+## API reference
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/agencies` | List all feeds (for UI filters) |
+| `GET /api/search?q=&feed=` | Search routes + stops |
+| `GET /api/routes/:feed/:routeId` | Route metadata, shape polyline, ordered stops |
+| `GET /api/stops/:feed/:stopId` | Stop metadata, serving routes, scheduled departures |
+| `GET /api/vehicles?feed=` | Cached, decoded realtime vehicle positions |
+
+## Limitations
+
+- data.gov.my currently exposes **vehicle positions only** — no trip updates or
+  service alerts (promised by them for 2026), so live ETAs aren't available;
+  schedules come from the static feed.
+- Free Postgres storage is finite; `stop_times` (especially RapidKL) is the main
+  consumer. Prune to active services if you hit limits.
+
+## License / data attribution
+
+Transport data © data.gov.my under the
+[Public Sector Open Data terms](https://developer.data.gov.my/). Map tiles ©
+OpenFreeMap / OpenStreetMap contributors.

@@ -1,0 +1,293 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import type { RouteShape } from "@/components/TransitMap";
+import type { Vehicle } from "@/lib/realtime";
+
+const TransitMap = dynamic(() => import("@/components/TransitMap"), {
+  ssr: false,
+  loading: () => <div className="h-full w-full bg-slate-100" />,
+});
+
+interface Feed {
+  feedKey: string;
+  name: string;
+  operator: string;
+  region: string;
+  type: "rail" | "bus";
+  hasRealtime: boolean;
+}
+
+interface RouteResult {
+  feedKey: string;
+  routeId: string;
+  shortName: string | null;
+  longName: string | null;
+  feedName: string;
+}
+interface StopResult {
+  feedKey: string;
+  stopId: string;
+  name: string | null;
+  lat: number | null;
+  lon: number | null;
+  feedName: string;
+}
+
+const POLL_MS = 30_000;
+
+export default function TransitExplorer() {
+  const [feeds, setFeeds] = useState<Feed[]>([]);
+  const [activeFeed, setActiveFeed] = useState<string>("");
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [stale, setStale] = useState(false);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  const [q, setQ] = useState("");
+  const [routeResults, setRouteResults] = useState<RouteResult[]>([]);
+  const [stopResults, setStopResults] = useState<StopResult[]>([]);
+  const [route, setRoute] = useState<RouteShape | null>(null);
+  const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/agencies")
+      .then((r) => r.json())
+      .then((d) => {
+        setFeeds(d.feeds);
+        const firstRt = d.feeds.find((f: Feed) => f.hasRealtime);
+        if (firstRt) setActiveFeed(firstRt.feedKey);
+      })
+      .catch(() => {});
+  }, []);
+
+  const activeFeedDef = useMemo(
+    () => feeds.find((f) => f.feedKey === activeFeed),
+    [feeds, activeFeed],
+  );
+
+  const loadVehicles = useCallback(async (feedKey: string) => {
+    if (!feedKey) return;
+    try {
+      const res = await fetch(
+        `/api/vehicles?feed=${encodeURIComponent(feedKey)}`,
+      );
+      const data = await res.json();
+      setVehicles(data.vehicles ?? []);
+      setStale(!!data.stale);
+      setFetchedAt(data.fetchedAt ?? null);
+    } catch {
+      /* keep previous */
+    }
+  }, []);
+
+  // Poll vehicles for the active feed. Markers from the previous feed are
+  // cleared in the selection handlers (selectFeed) before this runs.
+  useEffect(() => {
+    if (!activeFeed) return;
+    const run = () => loadVehicles(activeFeed);
+    const initial = setTimeout(run, 0);
+    const interval = activeFeedDef?.hasRealtime
+      ? setInterval(run, POLL_MS)
+      : null;
+    return () => {
+      clearTimeout(initial);
+      if (interval) clearInterval(interval);
+    };
+  }, [activeFeed, activeFeedDef, loadVehicles]);
+
+  // Tick once per second so "updated Xs ago" stays fresh without impure render.
+  useEffect(() => {
+    const i = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(i);
+  }, []);
+
+  // Debounced search.
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      if (q.trim().length < 2) {
+        setRouteResults([]);
+        setStopResults([]);
+        return;
+      }
+      setSearching(true);
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        setRouteResults(data.routes ?? []);
+        setStopResults(data.stops ?? []);
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // Switch the active feed and immediately clear stale markers/route overlay.
+  function selectFeed(feedKey: string, clearRoute = false) {
+    if (feedKey !== activeFeed) setVehicles([]);
+    setActiveFeed(feedKey);
+    if (clearRoute) setRoute(null);
+  }
+
+  async function openRoute(r: RouteResult) {
+    selectFeed(r.feedKey);
+    const res = await fetch(
+      `/api/routes/${encodeURIComponent(r.feedKey)}/${encodeURIComponent(r.routeId)}`,
+    );
+    const data = await res.json();
+    setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+  }
+
+  function openStop(s: StopResult) {
+    selectFeed(s.feedKey);
+    if (s.lat != null && s.lon != null) setFlyTo([s.lon, s.lat]);
+  }
+
+  const operators = useMemo(() => {
+    const map = new Map<string, Feed[]>();
+    for (const f of feeds) {
+      if (!map.has(f.operator)) map.set(f.operator, []);
+      map.get(f.operator)!.push(f);
+    }
+    return [...map.entries()];
+  }, [feeds]);
+
+  return (
+    <div className="flex h-screen flex-col md:flex-row">
+      {/* Sidebar */}
+      <aside className="flex w-full flex-col gap-4 overflow-y-auto border-b border-slate-200 bg-white p-4 md:w-96 md:border-b-0 md:border-r">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900">
+            MY Transit Live
+          </h1>
+          <p className="text-xs text-slate-500">
+            Malaysia public transport · realtime positions & schedules
+          </p>
+        </div>
+
+        {/* Search */}
+        <div>
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search routes or stops…"
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+          />
+          {searching && (
+            <p className="mt-1 text-xs text-slate-400">Searching…</p>
+          )}
+
+          {routeResults.length > 0 && (
+            <div className="mt-2">
+              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
+                Routes
+              </p>
+              <ul className="space-y-1">
+                {routeResults.map((r) => (
+                  <li key={`${r.feedKey}:${r.routeId}`}>
+                    <button
+                      onClick={() => openRoute(r)}
+                      className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
+                    >
+                      <span className="font-medium text-slate-900">
+                        {r.shortName ?? r.routeId}
+                      </span>{" "}
+                      <span className="text-slate-500">{r.longName}</span>
+                      <span className="block text-[11px] text-slate-400">
+                        {r.feedName}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {stopResults.length > 0 && (
+            <div className="mt-3">
+              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
+                Stops
+              </p>
+              <ul className="space-y-1">
+                {stopResults.map((s) => (
+                  <li key={`${s.feedKey}:${s.stopId}`}>
+                    <button
+                      onClick={() => openStop(s)}
+                      className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
+                    >
+                      <span className="text-slate-900">{s.name ?? s.stopId}</span>
+                      <span className="block text-[11px] text-slate-400">
+                        {s.feedName}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        {/* Feed selector */}
+        <div>
+          <label className="mb-1 block text-xs font-semibold uppercase text-slate-400">
+            Live feed
+          </label>
+          <select
+            value={activeFeed}
+            onChange={(e) => {
+              selectFeed(e.target.value, true);
+            }}
+            className="w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+          >
+            {operators.map(([op, list]) => (
+              <optgroup key={op} label={op}>
+                {list.map((f) => (
+                  <option key={f.feedKey} value={f.feedKey}>
+                    {f.name}
+                    {f.hasRealtime ? "" : " (schedule only)"}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          <div className="mt-2 text-xs text-slate-500">
+            {activeFeedDef?.hasRealtime ? (
+              <>
+                {vehicles.length} vehicle{vehicles.length === 1 ? "" : "s"} live
+                {fetchedAt && (
+                  <> · updated {Math.max(0, Math.round((nowMs - fetchedAt) / 1000))}s ago</>
+                )}
+                {stale && (
+                  <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
+                    cached
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>No realtime feed for this service (schedule only).</span>
+            )}
+          </div>
+        </div>
+
+        <p className="mt-auto text-[11px] leading-relaxed text-slate-400">
+          Data: data.gov.my Open API (GTFS / GTFS-R). Positions update ~30s and
+          are rate-limited, so live data may be briefly cached.
+        </p>
+      </aside>
+
+      {/* Map */}
+      <main className="relative flex-1">
+        <TransitMap
+          vehicles={vehicles}
+          route={route}
+          flyTo={flyTo}
+          vehicleType={activeFeedDef?.type ?? "bus"}
+        />
+      </main>
+    </div>
+  );
+}

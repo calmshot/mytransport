@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/etl",
+      "schedule": "0 20 * * *"
+    }
+  ]
+}

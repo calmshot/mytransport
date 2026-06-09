@@ -1,0 +1,24 @@
+name: GTFS Static ETL
+
+# Runs the full GTFS static load (all feeds) on a daily schedule. GitHub Actions
+# has no serverless timeout, so it can load the large RapidKL stop_times feed.
+# data.gov.my recommends refreshing ~04:00 MYT (20:00 UTC previous day).
+
+on:
+  schedule:
+    - cron: "0 20 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  etl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run etl
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
