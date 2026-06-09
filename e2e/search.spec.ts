@@ -44,7 +44,9 @@ test.describe("Search", () => {
     await expect(page.locator("select")).toHaveValue("prasarana-rapid-bus-kl");
   });
 
-  test("clicking a stop result selects the stop's feed", async ({ page }) => {
+  test("clicking a stop result pins the stop and selects its feed", async ({
+    page,
+  }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");
 
@@ -55,6 +57,8 @@ test.describe("Search", () => {
       .click();
 
     await expect(page.locator("select")).toHaveValue("ktmb");
+    // A location pin is dropped at the stop.
+    await expect(page.locator(".stop-pin")).toHaveCount(1);
   });
 
   test("clearing the query removes results", async ({ page }) => {

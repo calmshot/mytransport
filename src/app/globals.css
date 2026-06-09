@@ -47,3 +47,16 @@ body {
 .veh-rail {
   background: #dc2626;
 }
+
+/* Selected-stop location pin */
+.stop-pin {
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+.stop-pin svg {
+  width: 32px;
+  height: 32px;
+  display: block;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+}

@@ -49,6 +49,11 @@ export default function TransitExplorer() {
   const [routeResults, setRouteResults] = useState<RouteResult[]>([]);
   const [stopResults, setStopResults] = useState<StopResult[]>([]);
   const [route, setRoute] = useState<RouteShape | null>(null);
+  const [selectedStop, setSelectedStop] = useState<{
+    lat: number;
+    lon: number;
+    name: string | null;
+  } | null>(null);
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [searching, setSearching] = useState(false);
 
@@ -126,14 +131,18 @@ export default function TransitExplorer() {
   }, [q]);
 
   // Switch the active feed and immediately clear stale markers/route overlay.
-  function selectFeed(feedKey: string, clearRoute = false) {
+  function selectFeed(feedKey: string, clearOverlays = false) {
     if (feedKey !== activeFeed) setVehicles([]);
     setActiveFeed(feedKey);
-    if (clearRoute) setRoute(null);
+    if (clearOverlays) {
+      setRoute(null);
+      setSelectedStop(null);
+    }
   }
 
   async function openRoute(r: RouteResult) {
     selectFeed(r.feedKey);
+    setSelectedStop(null);
     const res = await fetch(
       `/api/routes/${encodeURIComponent(r.feedKey)}/${encodeURIComponent(r.routeId)}`,
     );
@@ -143,7 +152,10 @@ export default function TransitExplorer() {
 
   function openStop(s: StopResult) {
     selectFeed(s.feedKey);
-    if (s.lat != null && s.lon != null) setFlyTo([s.lon, s.lat]);
+    if (s.lat != null && s.lon != null) {
+      setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
+      setFlyTo([s.lon, s.lat]);
+    }
   }
 
   const operators = useMemo(() => {
@@ -284,6 +296,7 @@ export default function TransitExplorer() {
         <TransitMap
           vehicles={vehicles}
           route={route}
+          selectedStop={selectedStop}
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}
         />

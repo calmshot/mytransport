@@ -13,6 +13,8 @@ export interface RouteShape {
 interface Props {
   vehicles: Vehicle[];
   route?: RouteShape | null;
+  /** A single stop to pin on the map (e.g. from a search selection). */
+  selectedStop?: { lat: number; lon: number; name: string | null } | null;
   /** [lon, lat] to fly to when it changes. */
   flyTo?: [number, number] | null;
   vehicleType?: "rail" | "bus";
@@ -33,15 +35,21 @@ const GLYPH: Record<NonNullable<Props["vehicleType"]>, string> = {
   rail: RAIL_SVG,
 };
 
+// Location pin for a selected stop (anchored at its tip).
+const STOP_PIN_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#1d4ed8" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg>';
+
 export default function TransitMap({
   vehicles,
   route,
+  selectedStop,
   flyTo,
   vehicleType = "bus",
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const markersRef = useRef<Map<string, Marker>>(new Map());
+  const stopMarkerRef = useRef<Marker | null>(null);
   const readyRef = useRef(false);
   // Latest props mirrored into refs so the stable renderMarkers callback (and
   // the map "load" handler) always see current data without re-subscribing.
@@ -212,6 +220,30 @@ export default function TransitMap({
     const map = mapRef.current;
     if (map && flyTo) map.flyTo({ center: flyTo, zoom: 14 });
   }, [flyTo]);
+
+  // Pin the currently selected stop (from search) so its exact location shows.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (stopMarkerRef.current) {
+      stopMarkerRef.current.remove();
+      stopMarkerRef.current = null;
+    }
+    if (selectedStop) {
+      const el = document.createElement("div");
+      el.className = "stop-pin";
+      el.innerHTML = STOP_PIN_SVG;
+      const marker = new maplibregl.Marker({ element: el, anchor: "bottom" })
+        .setLngLat([selectedStop.lon, selectedStop.lat]);
+      if (selectedStop.name) {
+        marker.setPopup(
+          new maplibregl.Popup({ offset: 28 }).setText(selectedStop.name),
+        );
+      }
+      marker.addTo(map);
+      stopMarkerRef.current = marker;
+    }
+  }, [selectedStop]);
 
   // Mirror the latest props into refs and sync markers on the map.
   useEffect(() => {
