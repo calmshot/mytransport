@@ -129,7 +129,8 @@ export default function TransitMap({
     if (map && flyTo) map.flyTo({ center: flyTo, zoom: 14 });
   }, [flyTo]);
 
-  // Update vehicle markers (diff against existing for smooth movement).
+  // Update vehicle markers, diffing against existing ones so markers persist
+  // (and their CSS transition can smooth the hop) between polls.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -162,7 +163,7 @@ export default function TransitMap({
       }
     }
 
-    // Remove vanished vehicles.
+    // Remove vehicles no longer present in the feed.
     for (const [id, marker] of markers) {
       if (!seen.has(id)) {
         marker.remove();
