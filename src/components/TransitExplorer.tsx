@@ -276,6 +276,9 @@ export default function TransitExplorer() {
     ageAtReceiptMs: number;
     receivedAt: number;
   } | null>(null);
+  // The feed/server clock (epoch ms) of the latest snapshot, passed to the map
+  // so it can estimate each vehicle's fix age and project it forward.
+  const [serverNow, setServerNow] = useState<number | undefined>(undefined);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [q, setQ] = useState("");
@@ -616,6 +619,7 @@ export default function TransitExplorer() {
         // Age computed from server timestamps only (skew-free), anchored to the
         // client receipt time so the per-second tick advances it correctly.
         const serverNow = data.serverNow ?? data.fetchedAt;
+        setServerNow(serverNow);
         setSnapshot({
           ageAtReceiptMs: Math.max(0, serverNow - data.fetchedAt),
           receivedAt: Date.now(),
@@ -1581,6 +1585,7 @@ export default function TransitExplorer() {
           onRouteStopClick={openRouteStop}
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}
+          serverNow={serverNow}
         />
         {/* Floating help button — always visible over the map. On mobile the
             sidebar (and its "?" button) sits below the fold, so this keeps the

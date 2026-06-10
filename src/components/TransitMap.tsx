@@ -45,6 +45,9 @@ interface Props {
   /** [lon, lat] to fly to when it changes. */
   flyTo?: [number, number] | null;
   vehicleType?: "rail" | "bus";
+  /** Server clock (epoch ms) when the current vehicle snapshot was produced,
+   *  used to estimate each vehicle's fix age for forward projection. */
+  serverNow?: number;
 }
 
 function escapeHtml(s: string): string {
@@ -130,16 +133,20 @@ function vehiclePopupHtml(
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const MALAYSIA_CENTER: [number, number] = [101.95, 4.2];
 
-// The data.gov.my feeds publish positions in bursts ~every 30s, so a vehicle's
-// new fix represents ~30s of travel at once. Rather than snapping to it (a big
-// visible "jump"), glide there over a duration matched to the real gap between
-// fixes for that vehicle — clamped so motion stays smooth without lagging too
-// far behind reality. Large jumps (first appearance, GPS glitches, feed resets)
-// are snapped instantly, not animated.
+// The data.gov.my feeds serve positions that are already ~40-120s old (and they
+// only refresh ~every 30s), so a raw fix can be ~1 km behind a fast vehicle. We
+// can't poll fresher (4 req/min upstream cap), so instead we DEAD-RECKON: project
+// each vehicle forward from its last fix by (speed × age) along its heading to
+// estimate where it is *now*, and glide toward that. Bounded so a bad fix can't
+// fling a marker far. Vehicles with no heading (e.g. KTMB, bearing 0) or that are
+// stopped aren't projected — we show their raw fix.
 const VEH_ANIM_MIN_MS = 800; // floor, for tiny nudges
-const VEH_ANIM_MAX_MS = 20_000; // cap, so the marker never trails > ~20s
-const VEH_ANIM_DEFAULT_MS = 15_000; // first move for a vehicle (gap unknown)
-const VEH_ANIM_MAX_M = 3_000;
+const VEH_ANIM_MAX_MS = 16_000; // cap; ~one poll, so glides stay continuous
+const VEH_ANIM_DEFAULT_MS = 8_000; // first move for a vehicle (gap unknown)
+const VEH_ANIM_MAX_M = 3_000; // beyond this we snap (GPS glitch / feed reset)
+const PROJ_MIN_SPEED_KMH = 5; // don't project near-stationary vehicles
+const PROJ_MAX_AGE_S = 60; // cap how far ahead in time we trust a fix
+const PROJ_MAX_M = 1_000; // and a hard distance cap on the projection
 
 /** Rough great-circle distance in metres (good enough for the jump threshold). */
 function metersBetween(
@@ -160,6 +167,48 @@ function metersBetween(
 }
 
 type LngLat = { lng: number; lat: number };
+
+/**
+ * Estimate a vehicle's CURRENT position by projecting its last fix forward along
+ * its heading by (speed × age). Returns the raw fix unchanged when we can't (no
+ * heading, near-stationary, no timestamp). `estEpochMs` is the skew-corrected
+ * "now" on the feed's clock.
+ */
+function projectForward(v: Vehicle, estEpochMs: number): LngLat {
+  const spd = v.speed; // km/h (data.gov.my feeds report km/h)
+  const brg = v.bearing;
+  if (
+    spd == null ||
+    spd < PROJ_MIN_SPEED_KMH ||
+    brg == null ||
+    brg === 0 ||
+    v.timestamp == null
+  ) {
+    return { lng: v.lon, lat: v.lat };
+  }
+  const ageSec = Math.min(
+    Math.max(estEpochMs / 1000 - v.timestamp, 0),
+    PROJ_MAX_AGE_S,
+  );
+  const dist = Math.min((spd / 3.6) * ageSec, PROJ_MAX_M); // metres ahead
+  if (dist < 1) return { lng: v.lon, lat: v.lat };
+  const R = 6_371_000;
+  const br = (brg * Math.PI) / 180;
+  const lat1 = (v.lat * Math.PI) / 180;
+  const lon1 = (v.lon * Math.PI) / 180;
+  const dr = dist / R;
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(dr) + Math.cos(lat1) * Math.sin(dr) * Math.cos(br),
+  );
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(br) * Math.sin(dr) * Math.cos(lat1),
+      Math.cos(dr) - Math.sin(lat1) * Math.sin(lat2),
+    );
+  return { lng: (lon2 * 180) / Math.PI, lat: (lat2 * 180) / Math.PI };
+}
+
 /** A drawn route's polyline plus cumulative metre distances, cached for tweening. */
 interface RoutePath {
   pts: LngLat[];
@@ -301,6 +350,7 @@ export default function TransitMap({
   onRouteStopClick,
   flyTo,
   vehicleType = "bus",
+  serverNow,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -311,6 +361,10 @@ export default function TransitMap({
   // the map "load" handler) always see current data without re-subscribing.
   const vehiclesRef = useRef<Vehicle[]>([]);
   const vehicleTypeRef = useRef(vehicleType);
+  // Feed clock (epoch ms) of the latest snapshot + the client time we received
+  // it, so we can estimate "now" on the feed's clock (skew-safe) for projection.
+  const serverNowRef = useRef<number | undefined>(undefined);
+  const serverRecvRef = useRef<number>(0);
   // Latest vehicle data by id (so a marker's click handler reads current data),
   // plus the latest onVehicleClick handler.
   const vehByIdRef = useRef<Map<string, Vehicle>>(new Map());
@@ -374,34 +428,41 @@ export default function TransitMap({
     const vt = vehicleTypeRef.current;
     const seen = new Set<string>();
     const byId = vehByIdRef.current;
+    // Estimated "now" on the feed's clock (skew-safe): the snapshot's server
+    // time plus however long ago we received it.
+    const estEpoch =
+      serverNowRef.current != null
+        ? serverNowRef.current + (Date.now() - serverRecvRef.current)
+        : Date.now();
 
     for (const v of vehiclesRef.current) {
       seen.add(v.id);
-      const prev = byId.get(v.id);
       byId.set(v.id, v);
       const existing = markers.get(v.id);
+      // Target = the vehicle's estimated CURRENT position (fix projected forward
+      // by speed × age). Recomputed each poll so the marker keeps dead-reckoning
+      // between the feed's ~30s bursts instead of lagging behind.
+      const target = projectForward(v, estEpoch);
       if (existing) {
-        const moved = !prev || prev.lon !== v.lon || prev.lat !== v.lat;
-        if (moved) {
-          // Tween from the marker's currently displayed position to the new fix.
-          const cur = existing.getLngLat();
-          const dist = metersBetween(cur.lng, cur.lat, v.lon, v.lat);
-          const nowMs = performance.now();
-          if (dist > VEH_ANIM_MAX_M || dist < 0.5) {
+        const cur = existing.getLngLat();
+        const dist = metersBetween(cur.lng, cur.lat, target.lng, target.lat);
+        const nowMs = performance.now();
+        if (dist >= 0.5) {
+          if (dist > VEH_ANIM_MAX_M) {
             animsRef.current.delete(v.id);
-            existing.setLngLat([v.lon, v.lat]); // snap (teleport or no-op)
+            existing.setLngLat([target.lng, target.lat]); // snap (glitch/reset)
           } else {
             // Glide along the drawn route's shape when the vehicle is on it,
-            // otherwise straight between the two fixes.
+            // otherwise straight toward the estimated position.
             const path = buildTweenPath(
               routePathRef.current,
               cur.lng,
               cur.lat,
-              v.lon,
-              v.lat,
+              target.lng,
+              target.lat,
             );
-            // Size the glide to the real time since this vehicle's last fix, so
-            // it moves at roughly its true pace instead of snapping. Clamped.
+            // Glide over ~the time since the last update so motion stays
+            // continuous between polls (clamped).
             const last = lastFixAtRef.current.get(v.id);
             const gap = last != null ? nowMs - last : VEH_ANIM_DEFAULT_MS;
             const dur = Math.min(
@@ -466,7 +527,7 @@ export default function TransitMap({
             });
         });
         const marker = new maplibregl.Marker({ element: el })
-          .setLngLat([v.lon, v.lat])
+          .setLngLat([target.lng, target.lat])
           .setPopup(
             new maplibregl.Popup({ offset: 12 }).setHTML(
               vehiclePopupHtml(v, vt),
@@ -723,10 +784,15 @@ export default function TransitMap({
     onRouteStopClickRef.current = onRouteStopClick;
     vehiclesRef.current = vehicles;
     vehicleTypeRef.current = vehicleType;
+    if (serverNow != null) {
+      serverNowRef.current = serverNow;
+      serverRecvRef.current = Date.now();
+    }
     renderMarkers();
   }, [
     vehicles,
     vehicleType,
+    serverNow,
     onVehicleClick,
     onVehicleNextStop,
     onRouteStopClick,

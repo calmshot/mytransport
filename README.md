@@ -161,13 +161,16 @@ Per-feed data quirks worth knowing (all handled as best-effort):
 - **Skew-free "updated Xs ago"**: `/api/vehicles` returns `serverNow` so the
   client computes snapshot age from server timestamps only (immune to device
   clock skew), then advances it from the client receipt time.
-- **Marker animation**: the feeds publish positions in **bursts ~every 30s**, so
-  a new fix represents ~30s of travel at once. Markers **glide** to each new fix
-  over a duration matched to the real gap since that vehicle's previous fix
-  (clamped ~0.8–20s) instead of snapping — this avoids a big visible "jump"
-  while keeping the dot close to live. When a route is drawn and the vehicle is
-  on it, the glide follows the route polyline (either travel direction); large
-  jumps (>3 km: first appearance, GPS glitches, feed resets) snap instead.
+- **Marker animation & "live" position**: the feeds serve positions that are
+  already **~40–120s old** and only refresh ~every 30s, so a raw fix can be ~1 km
+  behind a fast vehicle — and we can't poll fresher (4 req/min upstream cap). So
+  the map **dead-reckons**: it projects each vehicle forward from its last fix by
+  `speed × age` along its heading (skew-safe age via the snapshot's `serverNow`)
+  to estimate where it is *now*, and glides toward that estimate (continuously,
+  re-projected each poll). Bounded (≤60s age, ≤1 km) so a bad fix can't fling a
+  marker. Vehicles with no heading (KTMB reports bearing 0) or that are
+  near-stationary are shown at their raw fix; on a drawn route the glide follows
+  the route polyline. Jumps >3 km (glitches/feed resets) snap.
 - **Approximate ETAs are route-projected**: vehicle + stop are snapped onto the
   route shape and the remaining distance **along** the line is used (÷ speed).
   Loop/terminal stops appear on the shape more than once, so the stop is matched
