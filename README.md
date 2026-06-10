@@ -60,9 +60,10 @@ Browser ──► Next.js API routes ──► (cache + global rate limiter) ─
 ```
 
 - **`/api/vehicles?feed=…`** fetches the protobuf, decodes it to JSON, and caches
-  it ~25s. A global token bucket guarantees we never exceed 4 req/min upstream;
-  if we're throttled we serve a slightly stale snapshot. On-demand polling means
-  we only ever fetch the feed the user is currently viewing.
+  it ~14s (just under the 15s client poll). A global token bucket guarantees we
+  never exceed 4 req/min upstream; if we're throttled we serve a slightly stale
+  snapshot. On-demand polling means we only ever fetch the feed the user is
+  currently viewing.
 - **GTFS static** (a ZIP of CSVs, large for RapidKL) is pre-loaded into Postgres
   once a day by an ETL job. Search, route shapes, stops, schedules, and the
   vehicle route/next-stop logic are all served from Postgres.
@@ -152,16 +153,22 @@ Per-feed data quirks worth knowing (all handled as best-effort):
 
 - **Speed units**: the feeds report **km/h** (despite GTFS-RT nominally using
   m/s). The popup and traffic classifier treat speed as km/h.
-- **Polling vs cache (the "60s" trap)**: server cache TTL (25s) is kept **below**
-  the client poll interval (15s) so a refreshed snapshot is picked up promptly
-  and a throttled/stale response recovers on the next poll. If TTL ≈ poll, the
-  "updated Xs ago" counter visibly stalls to ~60s.
+- **Polling vs cache (the "stale snapshot" trap)**: the server cache TTL (**14s**)
+  must stay **strictly below** the client poll interval (15s) so the cached
+  snapshot expires before each poll and a fresh one is fetched (~4/min, the
+  upstream limit). If TTL ≥ poll, a snapshot written just after a poll is still
+  valid at the next poll, so every other poll serves a stale copy and the feed
+  only appears to refresh every ~30s. `/api/vehicles` also avoids
+  `stale-while-revalidate` for the same reason (swr would let the browser/CDN
+  show an already-expired snapshot).
 - **Skew-free "updated Xs ago"**: `/api/vehicles` returns `serverNow` so the
   client computes snapshot age from server timestamps only (immune to device
   clock skew), then advances it from the client receipt time.
-- **Marker animation**: markers tween between fixes over one poll interval. When
-  a route is drawn and the vehicle is on it, the tween follows the route
-  polyline (either travel direction); large jumps snap instead of gliding.
+- **Marker animation**: markers ease to each new fix with a **short** tween
+  (~1.2s) so the dot reflects the freshest known position quickly rather than
+  lagging a whole poll behind (we only ever have past fixes). When a route is
+  drawn and the vehicle is on it, the tween follows the route polyline (either
+  travel direction); large jumps (>3 km) snap instead of gliding.
 - **Approximate ETAs are route-projected**: vehicle + stop are snapped onto the
   route shape and the remaining distance **along** the line is used (÷ speed).
   Loop/terminal stops appear on the shape more than once, so the stop is matched

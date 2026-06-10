@@ -26,9 +26,13 @@ export async function GET(req: NextRequest) {
       { ...result, serverNow: Date.now() },
       {
         headers: {
-          // Allow CDN/browser to reuse for a few seconds; server cache is the
-          // primary defence against the upstream rate limit.
-          "Cache-Control": "public, max-age=10, stale-while-revalidate=20",
+          // A tiny shared cache collapses simultaneous requests, but NO
+          // stale-while-revalidate: swr would let the browser/CDN show an
+          // already-expired (older) snapshot while revalidating, adding a
+          // visible cycle of lag. The server-side Redis cache + global rate
+          // limiter are the real defence against the upstream rate limit, so
+          // each poll can safely fetch the freshest server snapshot.
+          "Cache-Control": "public, max-age=5",
         },
       },
     );

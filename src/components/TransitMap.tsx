@@ -130,10 +130,13 @@ function vehiclePopupHtml(
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const MALAYSIA_CENTER: [number, number] = [101.95, 4.2];
 
-// Smoothly glide markers from their previous position to each new GPS fix over
-// roughly one poll interval, so vehicles drift instead of jumping. Large jumps
-// (first appearance, GPS glitches, feed resets) are snapped, not animated.
-const VEH_ANIM_MS = 15_000;
+// Glide a marker to each new GPS fix with a SHORT ease, so it promptly reflects
+// the freshest known position (feeling "live") instead of lagging a whole poll
+// behind. A long tween (≈ one poll) looks smooth but means the dot you see is
+// always ~one interval stale; we only ever have past fixes, so snapping close to
+// the latest one quickly is more truthful and responsive. Large jumps (first
+// appearance, GPS glitches, feed resets) are snapped instantly, not animated.
+const VEH_ANIM_MS = 1_200;
 const VEH_ANIM_MAX_M = 3_000;
 
 /** Rough great-circle distance in metres (good enough for the jump threshold). */
