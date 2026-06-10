@@ -212,4 +212,14 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
     return json(route, ROUTE_DETAIL);
   });
   await page.route("**/api/stops/**", (route) => json(route, STOP_DETAIL));
+  // ETA route registered last so it takes precedence over the broader stops glob.
+  await page.route("**/api/stops/*/*/eta", (route) =>
+    json(route, {
+      feedKey: "ktmb",
+      stopId: "19100",
+      etas: [
+        { routeId: "KTM1", label: "KTM1", vehicleId: "T001", distM: 800, etaMin: 3 },
+      ],
+    }),
+  );
 }

@@ -138,13 +138,16 @@ automatically. Coverage includes:
 | `GET /api/search?q=&feed=` | Search routes + stops |
 | `GET /api/routes/:feed/:routeId` | Route metadata, shape polyline, ordered stops |
 | `GET /api/stops/:feed/:stopId` | Stop metadata, serving routes, scheduled departures |
+| `GET /api/stops/:feed/:stopId/eta` | Approximate live ETAs from nearby vehicle positions |
 | `GET /api/vehicles?feed=` | Cached, decoded realtime vehicle positions |
 
 ## Limitations
 
 - data.gov.my currently exposes **vehicle positions only** — no trip updates or
-  service alerts (promised by them for 2026), so live ETAs aren't available;
-  schedules come from the static feed.
+  service alerts (promised by them for 2026), so true live ETAs aren't
+  available. Clicking a stop shows scheduled arrivals (with a live countdown)
+  plus an **approximate** live ETA estimated from nearby approaching vehicles
+  (straight-line distance ÷ speed) — a rough guide, not road-accurate.
 - Stop departures are filtered to **today's service** via the GTFS `calendar`
   (weekday + date range, Malaysia time). GTFS `calendar_dates` exceptions
   (public holidays / special days) are **not yet loaded**, so holiday

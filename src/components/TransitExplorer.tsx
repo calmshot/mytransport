@@ -94,6 +94,15 @@ export default function TransitExplorer() {
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [stopInfo, setStopInfo] = useState<StopInfo | null>(null);
   const [stopFetchedAt, setStopFetchedAt] = useState<number>(0);
+  const [stopEtas, setStopEtas] = useState<
+    {
+      routeId: string;
+      label: string;
+      etaMin: number;
+      distM: number;
+      vehicleId?: string;
+    }[]
+  >([]);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [arOpen, setArOpen] = useState(false);
@@ -245,6 +254,7 @@ export default function TransitExplorer() {
   // Fetch a stop's details (incl. scheduled arrivals) and record when, so the
   // arrival countdowns can advance live.
   async function loadStopInfo(feedKey: string, stopId: string) {
+    setStopEtas([]); // clear any previous stop's live ETAs
     try {
       const res = await fetch(
         `/api/stops/${encodeURIComponent(feedKey)}/${encodeURIComponent(stopId)}`,
@@ -256,6 +266,33 @@ export default function TransitExplorer() {
       setStopInfo(null);
     }
   }
+
+  // Approximate live ETAs (from vehicle positions) for the open stop.
+  const fetchStopEta = useCallback(async (feedKey: string, stopId: string) => {
+    try {
+      const res = await fetch(
+        `/api/stops/${encodeURIComponent(feedKey)}/${encodeURIComponent(stopId)}/eta`,
+      );
+      const data = await res.json();
+      setStopEtas(data.etas ?? []);
+    } catch {
+      /* keep previous */
+    }
+  }, []);
+
+  // Poll the approximate ETAs while a stop panel is open.
+  useEffect(() => {
+    const fk = stopInfo?.feedKey;
+    const sid = stopInfo?.stop.stopId;
+    if (!fk || !sid) return;
+    const run = () => fetchStopEta(fk, sid);
+    const initial = setTimeout(run, 0);
+    const id = setInterval(run, POLL_MS);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(id);
+    };
+  }, [stopInfo?.feedKey, stopInfo?.stop.stopId, fetchStopEta]);
 
   // Upcoming scheduled arrivals for the selected stop (from "now"; falls back
   // to all if none remain today).
@@ -409,6 +446,40 @@ export default function TransitExplorer() {
                   Open in Maps
                 </a>
               </p>
+            )}
+
+            {stopEtas.length > 0 && (
+              <div className="mt-2 rounded bg-emerald-50 p-2">
+                <p className="mb-1 text-[11px] font-semibold uppercase text-emerald-700">
+                  Live · approaching now (approx)
+                </p>
+                <ul className="space-y-1">
+                  {stopEtas.map((e) => (
+                    <li
+                      key={`${e.routeId}:${e.vehicleId ?? e.label}`}
+                      data-testid="eta-row"
+                      className="flex items-center justify-between gap-2 text-sm"
+                    >
+                      <span className="font-medium text-slate-900">
+                        {e.label}
+                      </span>
+                      <span className="text-right">
+                        <span className="mr-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-medium text-white">
+                          ~{e.etaMin} min
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          {e.distM < 1000
+                            ? `${e.distM} m`
+                            : `${(e.distM / 1000).toFixed(1)} km`}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[10px] text-emerald-700/70">
+                  Estimated from live vehicle positions (straight-line) — rough.
+                </p>
+              </div>
             )}
 
             {upcoming.length === 0 ? (
