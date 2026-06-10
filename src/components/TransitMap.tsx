@@ -23,7 +23,7 @@ export interface VehicleNextStop {
 /** Resolved info for a clicked vehicle: its next stop and (possibly inferred) route. */
 export interface VehicleInfo {
   stop: VehicleNextStop | null;
-  route: { label: string; inferred: boolean } | null;
+  route: { label: string; kind: string | null; inferred: boolean } | null;
 }
 
 interface Props {
@@ -71,11 +71,17 @@ function vehiclePopupHtml(
   }`;
   const lines: string[] = [];
 
-  // Train type from the unit-code prefix (e.g. EMU39 -> EMU, DMU13 -> DMU).
-  const typeCode =
+  const info = next?.state === "done" ? next.info : null;
+
+  // Train type: prefer the route's service class (e.g. Komuter/ETS) once known,
+  // else fall back to the unit-code prefix (EMU39 -> EMU).
+  const prefix =
     vehicleType === "rail" ? (v.label ?? "").match(/^[A-Za-z]+/)?.[0] : null;
-  if (typeCode) {
-    lines.push(`<span style="color:#64748b">Type:</span> ${escapeHtml(typeCode)}`);
+  const typeLabel = info?.route?.kind ?? prefix ?? null;
+  if (typeLabel) {
+    lines.push(
+      `<span style="color:#64748b">Type:</span> ${escapeHtml(typeLabel)}`,
+    );
   }
 
   // Speed (the feeds report km/h).
@@ -92,7 +98,6 @@ function vehiclePopupHtml(
   } else if (next?.state === "error") {
     lines.push(`<span style="color:#64748b">Route/next stop unavailable</span>`);
   } else if (next?.state === "done") {
-    const info = next.info;
     // Inferred route (shown when the feed gave no route_id of its own, e.g. KTMB).
     if (info?.route && !v.routeId) {
       lines.push(

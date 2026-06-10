@@ -138,12 +138,28 @@ type RouteRow = {
   shortName: string | null;
   longName: string | null;
 };
+
+/** Coarse KTMB service classification from the route's name (Komuter/ETS/…). */
+function serviceKind(
+  shortName: string | null,
+  longName: string | null,
+): string | null {
+  const ln = (longName ?? "").toLowerCase();
+  const sn = (shortName ?? "").toLowerCase();
+  if (ln.includes("electric train service") || sn === "ets") return "ETS";
+  if (ln.includes("intercity shuttle") || ln.includes("shuttle"))
+    return "Intercity Shuttle";
+  if (ln.startsWith("ktm ") || /\bline$/.test(sn)) return "Komuter";
+  return null;
+}
+
 type Candidate = {
   shapeId: string;
   pts: Pt[];
   stops: OrderedStop[];
   routeId: string;
   routeLabel: string;
+  routeKind: string | null;
   inferred: boolean;
   /** True when pts come from the stop list (no shape), so allow a looser fit. */
   coarse: boolean;
@@ -168,6 +184,7 @@ async function candidatesForRoute(
     if (!reps.has(key)) reps.set(key, { tripId: t.tripId, shapeId: t.shapeId ?? null });
   }
   const label = route.shortName ?? route.longName ?? route.routeId;
+  const kind = serviceKind(route.shortName, route.longName);
   const built = await Promise.all(
     [...reps.values()].map(async ({ tripId, shapeId }) => {
       const sList = await orderedStopsForTrip(feedKey, tripId);
@@ -186,6 +203,7 @@ async function candidatesForRoute(
         stops: sList,
         routeId: route.routeId,
         routeLabel: label,
+        routeKind: kind,
         inferred,
         coarse,
       };
@@ -335,6 +353,7 @@ export async function GET(req: NextRequest) {
           routeId: trip.routeId,
           routeLabel:
             r?.shortName ?? r?.longName ?? r?.routeId ?? trip.routeId,
+          routeKind: serviceKind(r?.shortName ?? null, r?.longName ?? null),
           inferred: false,
           coarse: false,
         });
@@ -409,6 +428,7 @@ export async function GET(req: NextRequest) {
     route: {
       routeId: bestCand.routeId,
       label: bestCand.routeLabel,
+      kind: bestCand.routeKind,
       inferred: bestCand.inferred,
     },
     nextStop: {

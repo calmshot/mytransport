@@ -4,12 +4,28 @@
 
 Search Malaysia's public transport (KTMB rail, Prasarana LRT/MRT/Monorail/Bus,
 BAS.MY stage buses) and track buses and trains in **real time** on a map — tap a
-vehicle to see its route — plus an **AR camera view** that overlays nearby
-vehicles by compass bearing and distance within a selectable radius.
+vehicle to see its type, speed, route and next stop, and watch it glide along
+its route line — plus an **AR camera view** that overlays nearby vehicles by
+compass bearing and distance.
 
 Powered entirely by the free [data.gov.my Open API](https://developer.data.gov.my/)
 GTFS (static schedules) and GTFS-Realtime (live vehicle positions) feeds.
 Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
+
+## Features
+
+- **Search** routes and stops; tap a result to draw the route or open a stop.
+- **Live map** — one marker per vehicle, polled every 15s, **smoothly animated**
+  between fixes (and *along the route polyline* when a route is previewed).
+- **Vehicle popup** — label, **train type** (Komuter/ETS for KTMB, or unit code),
+  **speed**, **route**, and **next stop** with an approximate ETA.
+- **Stop panel** — scheduled departures (deduplicated, today's service) with a
+  live countdown, plus a **"Live · approaching"** list of vehicles heading to the
+  stop. Tap any of those to **preview that vehicle's route** on the map.
+- **Traffic status** — an approximate Smooth/Moderate/Heavy "flow" chip on a
+  previewed route, derived from the live speeds of its vehicles.
+- **AR view** — camera overlay of nearby vehicles by bearing/distance.
+- **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 
 ## How it works (and why)
 
@@ -29,12 +45,12 @@ Browser ──► Next.js API routes ──► (cache + global rate limiter) ─
 ```
 
 - **`/api/vehicles?feed=…`** fetches the protobuf, decodes it to JSON, and caches
-  it ~30s. A global token bucket guarantees we never exceed 4 req/min upstream;
+  it ~25s. A global token bucket guarantees we never exceed 4 req/min upstream;
   if we're throttled we serve a slightly stale snapshot. On-demand polling means
   we only ever fetch the feed the user is currently viewing.
 - **GTFS static** (a ZIP of CSVs, large for RapidKL) is pre-loaded into Postgres
-  once a day by an ETL job. Search, route shapes, stops, and schedules are all
-  served from Postgres.
+  once a day by an ETL job. Search, route shapes, stops, schedules, and the
+  vehicle route/next-stop logic are all served from Postgres.
 
 ## Tech stack
 
@@ -67,6 +83,35 @@ npm run dev                   # http://localhost:3000
 | `UPSTASH_REDIS_REST_URL` / `_TOKEN` | prod | Shared realtime cache + rate limiter |
 | `CRON_SECRET` | optional | Protects `/api/cron/etl` |
 
+## Project layout
+
+```
+src/
+  app/
+    page.tsx                  # renders <TransitExplorer/>
+    api/
+      agencies/               # GET feed list
+      search/                 # GET route + stop search
+      routes/[feed]/[routeId]/  # route detail (shape, stops, live flow)
+      stops/[feed]/[stopId]/    # stop detail (scheduled departures)
+      stops/[feed]/[stopId]/eta/  # approximate live ETAs (route-projected)
+      vehicles/               # cached realtime positions
+      vehicles/next-stop/     # next stop + (possibly inferred) route for one vehicle
+      cron/etl/               # light ETL trigger / health hook
+  components/
+    TransitExplorer.tsx       # main client UI (search, panels, state)
+    TransitMap.tsx            # MapLibre map, markers, animation, popups
+    ARView.tsx                # camera AR overlay
+    UserGuide.tsx             # first-run onboarding
+  lib/
+    agencies.ts               # the feed registry (source of truth)
+    realtime.ts               # protobuf fetch/decode + cache
+    cache.ts                  # Redis / in-memory cache + global rate limiter
+    db/                       # Drizzle schema + client
+scripts/etl.ts                # GTFS static loader
+e2e/                          # Playwright specs + network mocks
+```
+
 ## Feeds
 
 All data.gov.my feeds are registered in [`src/lib/agencies.ts`](src/lib/agencies.ts):
@@ -74,11 +119,45 @@ KTMB, Prasarana (rapid-rail-kl, rapid-bus-kl, rapid-bus-mrtfeeder,
 rapid-bus-penang, rapid-bus-kuantan) and BAS.MY (Kangar, Alor Setar, Kota Bharu,
 Kuala Terengganu, Ipoh, Seremban A/B, Melaka, Johor Bahru, Kuching).
 
-Notes baked into the registry:
-- `prasarana-rapid-rail-kl` has schedules but **no stable realtime feed** yet —
-  the UI shows it as "schedule only".
-- Penang realtime trip IDs are prefixed; Penang/Kuantan may have unmatched
-  trip/route IDs (legacy operator systems). Treated as best-effort.
+Per-feed data quirks worth knowing (all handled as best-effort):
+
+- **`prasarana-rapid-rail-kl`** has schedules but **no stable realtime feed** — the
+  UI shows it as "schedule only".
+- **Rapid Bus / MRT Feeder**: realtime `route_id` is the short code (e.g. `T567`)
+  which matches the static **`route_long_name`**, not `route_id`; `route_short_name`
+  is often null. Route resolution falls back through short/long name.
+- **KTMB**: realtime has **no `route_id`**, trip IDs **don't match** the static
+  GTFS, **no shape geometry** (only ordered stops), and **bearing is `0`**
+  (unknown). Route + next stop are therefore **inferred from position** (see
+  below), and the train **type** (Komuter/ETS/Shuttle) is classified from the
+  resolved route name.
+- **Penang/Kuantan** may have prefixed or unmatched trip/route IDs.
+
+## Key behaviours & gotchas for developers
+
+- **Speed units**: the feeds report **km/h** (despite GTFS-RT nominally using
+  m/s). The popup and traffic classifier treat speed as km/h.
+- **Polling vs cache (the "60s" trap)**: server cache TTL (25s) is kept **below**
+  the client poll interval (15s) so a refreshed snapshot is picked up promptly
+  and a throttled/stale response recovers on the next poll. If TTL ≈ poll, the
+  "updated Xs ago" counter visibly stalls to ~60s.
+- **Skew-free "updated Xs ago"**: `/api/vehicles` returns `serverNow` so the
+  client computes snapshot age from server timestamps only (immune to device
+  clock skew), then advances it from the client receipt time.
+- **Marker animation**: markers tween between fixes over one poll interval. When
+  a route is drawn and the vehicle is on it, the tween follows the route
+  polyline (either travel direction); large jumps snap instead of gliding.
+- **Approximate ETAs are route-projected**: vehicle + stop are snapped onto the
+  route shape and the remaining distance **along** the line is used (÷ speed).
+  Loop/terminal stops appear on the shape more than once, so the stop is matched
+  at **every** occurrence and the next one ahead of the vehicle is used.
+- **Route inference (`/api/vehicles/next-stop`)** resolves, in order: the
+  vehicle's trip → its route → else **infer** from routes serving nearby stops.
+  When a route has no shape (KTMB), its **ordered stops are used as the polyline**
+  with a looser proximity tolerance. Inferred routes are flagged so the UI can
+  label them **"(likely)"**.
+- **Route code display**: lists show `route_short_name ?? route_long_name ??
+  route_id` so feeds that put the human code in `long_name` don't show internal IDs.
 
 ## Deployment (free tier)
 
@@ -116,22 +195,14 @@ npm run test:e2e
 The tests **mock every `/api/*` response and the MapLibre style** (`e2e/mocks.ts`),
 so they are deterministic and need neither the database, the rate-limited
 data.gov.my API, nor external map tiles. Playwright starts the dev server
-automatically. Coverage includes:
+automatically. Coverage includes layout, realtime markers/popups (incl. speed &
+next stop), search + route preview from a stop (incl. per-direction shapes and
+departure dedupe), the first-run guide, traffic chip, loading states, the search
+clear button, geolocation, AR view, and responsive layout.
 
-- **Layout** — header, search input, map init (zoom + geolocate controls),
-  feed dropdown grouped by operator, default active feed.
-- **Realtime** — one marker per vehicle, bus vs rail icon styling, live count,
-  feed switching, marker popups, "schedule only" feeds, and the "cached" badge
-  only appearing when data is genuinely >60s old.
-- **Search** — min-length debounce, route/stop results, clicking a result sets
-  the active feed and requests detail, clicking a stop shows its upcoming
-  scheduled departures, clearing the query.
-- **Geolocation** — locate-me control present and auto-snap on load.
-- **AR view** — opens a camera dialog, lists nearby vehicles within the chosen
-  radius (compass-fallback path), and closes again.
-- **Responsive** — across mobile/tablet/desktop viewports: no horizontal
-  overflow in any state, and the map stays visibly sized (on mobile the map sits
-  on top with the scrollable panel below; side-by-side on desktop).
+> Note: server-side logic that depends on the live DB/feeds (the ETA projection,
+> KTMB route inference, cache timing) is **not** exercised by the mocked e2e
+> suite — validate those against a populated database / live feed.
 
 ## API reference
 
@@ -139,25 +210,26 @@ automatically. Coverage includes:
 |---|---|
 | `GET /api/agencies` | List all feeds (for UI filters) |
 | `GET /api/search?q=&feed=` | Search routes + stops |
-| `GET /api/routes/:feed/:routeId` | Route metadata, shape polyline, ordered stops |
-| `GET /api/stops/:feed/:stopId` | Stop metadata, serving routes, scheduled departures |
-| `GET /api/stops/:feed/:stopId/eta` | Approximate live ETAs from nearby vehicle positions |
-| `GET /api/vehicles?feed=` | Cached, decoded realtime vehicle positions |
+| `GET /api/routes/:feed/:routeId?shape=` | Route metadata, shape polyline, ordered stops, and approximate live **`flow`**. Optional `shape` selects a specific direction. |
+| `GET /api/stops/:feed/:stopId` | Stop metadata, serving routes, scheduled departures (today's service) |
+| `GET /api/stops/:feed/:stopId/eta` | Approximate live ETAs, projected **along the route shape** (`method: "route" \| "line"`, with `shapeId`) |
+| `GET /api/vehicles?feed=` | Cached, decoded realtime positions (`vehicles`, `fetchedAt`, `serverNow`, `stale`) |
+| `GET /api/vehicles/next-stop?feed=&lat=&lon=&routeId=&tripId=&bearing=&spd=` | Next stop + (possibly inferred) `route` `{ label, kind, inferred }` for one vehicle |
 
 ## Limitations
 
 - data.gov.my currently exposes **vehicle positions only** — no trip updates or
-  service alerts (promised by them for 2026), so true live ETAs aren't
-  available. Clicking a stop shows scheduled arrivals (with a live countdown)
-  plus an **approximate** live ETA estimated from nearby approaching vehicles
-  by distance **along the route shape** (vehicle snapped to the polyline, then
-  remaining distance ÷ speed — ignores traffic; straight-line fallback when a
-  route has no shape data).
-- Stop departures are filtered to **today's service** via the GTFS `calendar`
-  (weekday + date range, Malaysia time). GTFS `calendar_dates` exceptions
-  (public holidays / special days) are **not yet loaded**, so holiday
-  adjustments aren't reflected; feeds with no/expired calendar fall back to
-  showing all scheduled times.
+  service alerts (promised for 2026) — so true live ETAs aren't available.
+  Everything ETA/next-stop/traffic-related is an **approximation** computed from
+  positions + the static shapes/stops, ignoring traffic and signalling.
+- **KTMB** route/next-stop/type are **inferred** (its feed has no route/trip/shape
+  linkage). Without a usable bearing the inferred **direction** can occasionally
+  be wrong, distances/ETAs are slightly underestimated (straight lines between
+  stations), and the route **line** can't be drawn (no shape).
+- **Traffic status** is a rough flow estimate from live vehicle speeds, not a
+  traffic provider.
+- Stop departures are filtered to **today's service** via the GTFS `calendar`.
+  `calendar_dates` exceptions (public holidays) are **not yet loaded**.
 - Free Postgres storage is finite; `stop_times` (especially RapidKL) is the main
   consumer. Prune to active services if you hit limits.
 
