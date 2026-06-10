@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { routes, trips, shapes, stopTimes, stops } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
-import { and, eq, inArray, asc, or, ilike } from "drizzle-orm";
+import { and, eq, inArray, asc, or, ilike, gte, lte } from "drizzle-orm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -133,6 +133,111 @@ async function shapePoints(feedKey: string, shapeId: string): Promise<Pt[]> {
     .map((r) => ({ lat: r.lat as number, lon: r.lon as number }));
 }
 
+type RouteRow = {
+  routeId: string;
+  shortName: string | null;
+  longName: string | null;
+};
+type Candidate = {
+  shapeId: string;
+  pts: Pt[];
+  stops: OrderedStop[];
+  routeId: string;
+  routeLabel: string;
+  inferred: boolean;
+  /** True when pts come from the stop list (no shape), so allow a looser fit. */
+  coarse: boolean;
+};
+
+/** One candidate per distinct shape (or, when a route has no shape geometry,
+ *  per direction using its ordered stops as the polyline). */
+async function candidatesForRoute(
+  feedKey: string,
+  route: RouteRow,
+  inferred: boolean,
+): Promise<Candidate[]> {
+  const routeTrips = await db
+    .select({ tripId: trips.tripId, shapeId: trips.shapeId, headsign: trips.headsign })
+    .from(trips)
+    .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, route.routeId)));
+  // Prefer one representative trip per shape; if the route has no shapes, fall
+  // back to one per direction (headsign) using the stops as the line.
+  const reps = new Map<string, { tripId: string; shapeId: string | null }>();
+  for (const t of routeTrips) {
+    const key = t.shapeId ?? `h:${t.headsign ?? ""}`;
+    if (!reps.has(key)) reps.set(key, { tripId: t.tripId, shapeId: t.shapeId ?? null });
+  }
+  const label = route.shortName ?? route.longName ?? route.routeId;
+  const built = await Promise.all(
+    [...reps.values()].map(async ({ tripId, shapeId }) => {
+      const sList = await orderedStopsForTrip(feedKey, tripId);
+      let pts: Pt[] = shapeId ? await shapePoints(feedKey, shapeId) : [];
+      let coarse = false;
+      if (pts.length < 2) {
+        // No shape geometry — use the ordered stop coordinates as the polyline.
+        pts = sList
+          .filter((s) => s.lat != null && s.lon != null)
+          .map((s) => ({ lat: s.lat as number, lon: s.lon as number }));
+        coarse = true;
+      }
+      return {
+        shapeId: shapeId ?? `trip:${tripId}`,
+        pts,
+        stops: sList,
+        routeId: route.routeId,
+        routeLabel: label,
+        inferred,
+        coarse,
+      };
+    }),
+  );
+  return built.filter((c) => c.pts.length >= 2 && c.stops.length > 0);
+}
+
+/** Routes whose static stops lie near the given point (for feeds whose realtime
+ *  data carries no usable route_id/trip_id, e.g. KTMB). */
+async function nearbyRoutes(
+  feedKey: string,
+  lat: number,
+  lon: number,
+): Promise<RouteRow[]> {
+  const dLat = 3000 / 111_320;
+  const dLon = 3000 / (111_320 * Math.cos(toRad(lat)));
+  const near = await db
+    .select({ stopId: stops.stopId })
+    .from(stops)
+    .where(
+      and(
+        eq(stops.feedKey, feedKey),
+        gte(stops.lat, lat - dLat),
+        lte(stops.lat, lat + dLat),
+        gte(stops.lon, lon - dLon),
+        lte(stops.lon, lon + dLon),
+      ),
+    )
+    .limit(120);
+  const stopIds = [...new Set(near.map((s) => s.stopId))];
+  if (!stopIds.length) return [];
+  const serving = await db
+    .selectDistinct({ routeId: trips.routeId })
+    .from(stopTimes)
+    .innerJoin(
+      trips,
+      and(eq(trips.feedKey, stopTimes.feedKey), eq(trips.tripId, stopTimes.tripId)),
+    )
+    .where(and(eq(stopTimes.feedKey, feedKey), inArray(stopTimes.stopId, stopIds)));
+  const rIds = [...new Set(serving.map((r) => r.routeId))].slice(0, 12);
+  if (!rIds.length) return [];
+  return db
+    .select({
+      routeId: routes.routeId,
+      shortName: routes.shortName,
+      longName: routes.longName,
+    })
+    .from(routes)
+    .where(and(eq(routes.feedKey, feedKey), inArray(routes.routeId, rIds)));
+}
+
 /** First stop ahead of the vehicle along one shape, or null. */
 function nextStopAlongShape(
   pts: Pt[],
@@ -140,11 +245,12 @@ function nextStopAlongShape(
   vlat: number,
   vlon: number,
   vbearing: number | null,
+  vehMaxPerp: number = VEH_MAX_PERP_M,
 ) {
   if (pts.length < 2) return null;
   const cum = cumulative(pts);
   const vs = snap(pts, cum, vlat, vlon);
-  if (vs.perp > VEH_MAX_PERP_M) return null;
+  if (vs.perp > vehMaxPerp) return null;
 
   // Direction check: the shape's heading where the vehicle sits should roughly
   // agree with the vehicle's reported bearing (filters the opposite direction
@@ -188,20 +294,16 @@ export async function GET(req: NextRequest) {
   if (!getFeed(feedKey)) {
     return NextResponse.json({ error: "unknown feed" }, { status: 404 });
   }
-  if (!routeId && !tripId) {
-    return NextResponse.json(
-      { error: "routeId or tripId required" },
-      { status: 400 },
-    );
-  }
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     return NextResponse.json({ error: "lat/lon required" }, { status: 400 });
   }
 
-  // Candidate "directions": each is a shape polyline + its ordered stops.
-  const candidates: { shapeId: string; pts: Pt[]; stops: OrderedStop[] }[] = [];
+  // Candidate "directions": each is a shape polyline + its ordered stops, plus
+  // the owning route (for labelling).
+  const candidates: Candidate[] = [];
 
-  // Most accurate: the vehicle's own trip, when the feed reports one.
+  // Most accurate: the vehicle's own trip, when the feed reports one that
+  // matches the static schedule.
   if (tripId) {
     const [trip] = await db
       .select()
@@ -209,17 +311,38 @@ export async function GET(req: NextRequest) {
       .where(and(eq(trips.feedKey, feedKey), eq(trips.tripId, tripId)))
       .limit(1);
     if (trip?.shapeId) {
-      const [pts, tripStops] = await Promise.all([
+      const [pts, tripStops, routeRow] = await Promise.all([
         shapePoints(feedKey, trip.shapeId),
         orderedStopsForTrip(feedKey, trip.tripId),
+        db
+          .select({
+            routeId: routes.routeId,
+            shortName: routes.shortName,
+            longName: routes.longName,
+          })
+          .from(routes)
+          .where(
+            and(eq(routes.feedKey, feedKey), eq(routes.routeId, trip.routeId)),
+          )
+          .limit(1),
       ]);
       if (pts.length >= 2 && tripStops.length) {
-        candidates.push({ shapeId: trip.shapeId, pts, stops: tripStops });
+        const r = routeRow[0];
+        candidates.push({
+          shapeId: trip.shapeId,
+          pts,
+          stops: tripStops,
+          routeId: trip.routeId,
+          routeLabel:
+            r?.shortName ?? r?.longName ?? r?.routeId ?? trip.routeId,
+          inferred: false,
+          coarse: false,
+        });
       }
     }
   }
 
-  // Fallback: resolve the route and try every shape it uses.
+  // Resolve the route (by id or short/long name) and try every shape it uses.
   if (candidates.length === 0 && routeId) {
     let [route] = await db
       .select()
@@ -243,49 +366,51 @@ export async function GET(req: NextRequest) {
         )
         .limit(1);
     }
-    if (route) {
-      const routeTrips = await db
-        .select({ tripId: trips.tripId, shapeId: trips.shapeId })
-        .from(trips)
-        .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, route.routeId)));
-      // One representative trip per shape (enough to derive the stop order).
-      const repTripByShape = new Map<string, string>();
-      for (const t of routeTrips) {
-        if (t.shapeId && !repTripByShape.has(t.shapeId)) {
-          repTripByShape.set(t.shapeId, t.tripId);
-        }
-      }
-      const built = await Promise.all(
-        [...repTripByShape.entries()].map(async ([shapeId, repTripId]) => {
-          const [pts, sList] = await Promise.all([
-            shapePoints(feedKey, shapeId),
-            orderedStopsForTrip(feedKey, repTripId),
-          ]);
-          return { shapeId, pts, stops: sList };
-        }),
-      );
-      for (const c of built) {
-        if (c.pts.length >= 2 && c.stops.length) candidates.push(c);
-      }
+    if (route) candidates.push(...(await candidatesForRoute(feedKey, route, false)));
+  }
+
+  // Last resort (e.g. KTMB, whose realtime feed has no usable route_id/trip_id):
+  // infer the route from the shapes of routes serving nearby stops.
+  if (candidates.length === 0) {
+    const near = await nearbyRoutes(feedKey, lat, lon);
+    const built = await Promise.all(
+      near.map((r) => candidatesForRoute(feedKey, r, true)),
+    );
+    for (const arr of built) candidates.push(...arr);
+  }
+
+  // Pick the best-fitting direction (vehicle closest to that shape).
+  let best: { stop: OrderedStop; vehPerp: number; remaining: number } | null =
+    null;
+  let bestCand: Candidate | null = null;
+  for (const c of candidates) {
+    const r = nextStopAlongShape(
+      c.pts,
+      c.stops,
+      lat,
+      lon,
+      bearing,
+      c.coarse ? 2000 : VEH_MAX_PERP_M,
+    );
+    if (r && (!best || r.vehPerp < best.vehPerp)) {
+      best = r;
+      bestCand = c;
     }
   }
 
-  // Pick the best-fitting direction (vehicle closest to the shape).
-  let best: { stop: OrderedStop; vehPerp: number; remaining: number } | null =
-    null;
-  for (const c of candidates) {
-    const r = nextStopAlongShape(c.pts, c.stops, lat, lon, bearing);
-    if (r && (!best || r.vehPerp < best.vehPerp)) best = r;
-  }
-
-  if (!best) {
-    return NextResponse.json({ feedKey, routeId, nextStop: null });
+  if (!best || !bestCand) {
+    return NextResponse.json({ feedKey, routeId, nextStop: null, route: null });
   }
 
   const speed = Math.max(spd ?? 0, MIN_SPEED_MS);
   return NextResponse.json({
     feedKey,
     routeId,
+    route: {
+      routeId: bestCand.routeId,
+      label: bestCand.routeLabel,
+      inferred: bestCand.inferred,
+    },
     nextStop: {
       stopId: best.stop.stopId,
       name: best.stop.name,

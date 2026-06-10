@@ -20,6 +20,12 @@ export interface VehicleNextStop {
   etaMin: number;
 }
 
+/** Resolved info for a clicked vehicle: its next stop and (possibly inferred) route. */
+export interface VehicleInfo {
+  stop: VehicleNextStop | null;
+  route: { label: string; inferred: boolean } | null;
+}
+
 interface Props {
   vehicles: Vehicle[];
   route?: RouteShape | null;
@@ -28,7 +34,7 @@ interface Props {
   /** Called when a vehicle marker is clicked (e.g. to show its route). */
   onVehicleClick?: (vehicle: Vehicle) => void;
   /** Resolves the next stop for a clicked vehicle (shown in its popup). */
-  onVehicleNextStop?: (vehicle: Vehicle) => Promise<VehicleNextStop | null>;
+  onVehicleNextStop?: (vehicle: Vehicle) => Promise<VehicleInfo | null>;
   /** Called when one of the drawn route stops is clicked. */
   onRouteStopClick?: (stop: {
     stopId: string;
@@ -58,7 +64,7 @@ function vehiclePopupHtml(
   next?:
     | { state: "loading" }
     | { state: "error" }
-    | { state: "done"; stop: VehicleNextStop | null },
+    | { state: "done"; info: VehicleInfo | null },
 ): string {
   const head = `<strong>${escapeHtml(v.label ?? v.id)}</strong>${
     v.routeId ? ` · route ${escapeHtml(v.routeId)}` : ""
@@ -82,18 +88,28 @@ function vehiclePopupHtml(
   }
 
   if (next?.state === "loading") {
-    lines.push(`<span style="color:#64748b">Finding next stop…</span>`);
+    lines.push(`<span style="color:#64748b">Finding route…</span>`);
   } else if (next?.state === "error") {
-    lines.push(`<span style="color:#64748b">Next stop unavailable</span>`);
+    lines.push(`<span style="color:#64748b">Route/next stop unavailable</span>`);
   } else if (next?.state === "done") {
-    if (next.stop) {
+    const info = next.info;
+    // Inferred route (shown when the feed gave no route_id of its own, e.g. KTMB).
+    if (info?.route && !v.routeId) {
+      lines.push(
+        `<span style="color:#64748b">Route:</span> ${escapeHtml(info.route.label)}` +
+          (info.route.inferred
+            ? ` <span style="color:#94a3b8">(likely)</span>`
+            : ""),
+      );
+    }
+    if (info?.stop) {
       const eta =
-        next.stop.etaMin != null
-          ? ` <span style="color:#64748b">· ~${next.stop.etaMin} min</span>`
+        info.stop.etaMin != null
+          ? ` <span style="color:#64748b">· ~${info.stop.etaMin} min</span>`
           : "";
       lines.push(
         `<span style="color:#64748b">Next stop:</span> ` +
-          `<strong>${escapeHtml(next.stop.name ?? next.stop.stopId)}</strong>${eta}`,
+          `<strong>${escapeHtml(info.stop.name ?? info.stop.stopId)}</strong>${eta}`,
       );
     } else {
       lines.push(`<span style="color:#64748b">Next stop unavailable</span>`);
@@ -385,12 +401,12 @@ export default function TransitMap({
           const token = (nextStopReqRef.current.get(v.id) ?? 0) + 1;
           nextStopReqRef.current.set(v.id, token);
           fetchNext(current)
-            .then((stop) => {
+            .then((info) => {
               if (nextStopReqRef.current.get(v.id) !== token) return;
               popup.setHTML(
                 vehiclePopupHtml(current, vehicleTypeRef.current, {
                   state: "done",
-                  stop,
+                  info,
                 }),
               );
             })

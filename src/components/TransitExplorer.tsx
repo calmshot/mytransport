@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import type { RouteShape, VehicleNextStop } from "@/components/TransitMap";
+import type { RouteShape, VehicleInfo } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
 
 const TransitMap = dynamic(() => import("@/components/TransitMap"), {
@@ -255,22 +255,24 @@ export default function TransitExplorer() {
     }
   }, []);
 
-  // Resolve the next stop for a clicked vehicle (shown in its map popup).
+  // Resolve the next stop (and likely route) for a clicked vehicle.
   const fetchVehicleNextStop = useCallback(
-    async (v: Vehicle): Promise<VehicleNextStop | null> => {
-      if (!activeFeed || (!v.routeId && !v.tripId)) return null;
+    async (v: Vehicle): Promise<VehicleInfo | null> => {
+      if (!activeFeed) return null;
       const sp = new URLSearchParams();
       sp.set("feed", activeFeed);
       if (v.routeId) sp.set("routeId", v.routeId);
       if (v.tripId) sp.set("tripId", v.tripId);
       sp.set("lat", String(v.lat));
       sp.set("lon", String(v.lon));
-      if (v.bearing != null) sp.set("bearing", String(v.bearing));
+      // Some feeds (e.g. KTMB) report bearing 0 when it's actually unknown;
+      // skip it so it doesn't wrongly veto a direction.
+      if (v.bearing != null && v.bearing !== 0) sp.set("bearing", String(v.bearing));
       if (v.speed != null) sp.set("spd", String(v.speed));
       const res = await fetch(`/api/vehicles/next-stop?${sp.toString()}`);
       if (!res.ok) return null;
       const data = await res.json();
-      return data.nextStop ?? null;
+      return { stop: data.nextStop ?? null, route: data.route ?? null };
     },
     [activeFeed],
   );
