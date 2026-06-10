@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { RouteShape, VehicleInfo } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
@@ -246,6 +246,12 @@ export default function TransitExplorer() {
   >("idle");
   const [nearbyError, setNearbyError] = useState<string | null>(null);
   const [route, setRoute] = useState<RouteShape | null>(null);
+  // Which route is currently drawn (feed + routeId), so the view can be encoded
+  // in the URL for shareable deep links. Mirrors `route` being non-null.
+  const [routeView, setRouteView] = useState<{
+    feedKey: string;
+    routeId: string;
+  } | null>(null);
   const [selectedStop, setSelectedStop] = useState<{
     lat: number;
     lon: number;
@@ -292,6 +298,8 @@ export default function TransitExplorer() {
   } | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  // Transient "Copied!" feedback for the share-link button.
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // Show the onboarding guide automatically on a visitor's first visit.
   useEffect(() => {
@@ -425,6 +433,17 @@ export default function TransitExplorer() {
     );
   }
 
+  // Copy the current (deep-linked) URL so the open view can be shared.
+  async function copyShareLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      /* clipboard blocked — the address bar still holds the shareable URL */
+    }
+  }
+
   useEffect(() => {
     fetch("/api/agencies")
       .then((r) => r.json())
@@ -435,6 +454,71 @@ export default function TransitExplorer() {
       })
       .catch(() => {});
   }, []);
+
+  // --- Shareable deep links -------------------------------------------------
+  // The current view is mirrored to the URL (?feed=&stop= | ?feed=&route=) so
+  // it can be bookmarked/shared, and restored on load. We use the History API
+  // (no navigation) for syncing and read window.location directly on restore.
+  const restoredRef = useRef(false);
+
+  // Restore a shared view once the feed list is known (so we can validate the
+  // feed and the open helpers have data). Runs exactly once.
+  useEffect(() => {
+    if (restoredRef.current || feeds.length === 0) return;
+    restoredRef.current = true;
+    let params: URLSearchParams;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch {
+      return;
+    }
+    const feed = params.get("feed");
+    if (!feed || !feeds.some((f) => f.feedKey === feed)) return;
+    const stop = params.get("stop");
+    const routeId = params.get("route");
+    if (stop) {
+      selectFeed(feed);
+      void loadStopInfo(feed, stop, { fly: true });
+    } else if (routeId) {
+      const feedName = feeds.find((f) => f.feedKey === feed)?.name ?? feed;
+      void openRoute({
+        feedKey: feed,
+        routeId,
+        shortName: null,
+        longName: null,
+        feedName,
+      });
+    } else {
+      selectFeed(feed);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feeds]);
+
+  // Mirror the current view to the URL. A stop takes precedence over a drawn
+  // route (it's the focused panel); otherwise just the active feed.
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    const params = new URLSearchParams();
+    if (stopInfo) {
+      params.set("feed", stopInfo.feedKey);
+      params.set("stop", stopInfo.stop.stopId);
+    } else if (routeView) {
+      params.set("feed", routeView.feedKey);
+      params.set("route", routeView.routeId);
+    } else if (activeFeed) {
+      params.set("feed", activeFeed);
+    }
+    const qs = params.toString();
+    try {
+      window.history.replaceState(
+        null,
+        "",
+        qs ? `?${qs}` : window.location.pathname,
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [activeFeed, stopInfo, routeView]);
 
   const activeFeedDef = useMemo(
     () => feeds.find((f) => f.feedKey === activeFeed),
@@ -534,6 +618,7 @@ export default function TransitExplorer() {
     setActiveFeed(feedKey);
     if (clearOverlays) {
       setRoute(null);
+      setRouteView(null);
       setRouteFlow(null);
       setSelectedStop(null);
       setStopInfo(null);
@@ -553,6 +638,7 @@ export default function TransitExplorer() {
       );
       const data = await res.json();
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteView({ feedKey: r.feedKey, routeId: r.routeId });
       setRouteFlow(data.flow ?? null);
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
@@ -596,6 +682,7 @@ export default function TransitExplorer() {
       const data = await res.json();
       setRouteMsg(null);
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteView({ feedKey: activeFeed, routeId: v.routeId });
       setRouteFlow(data.flow ?? null);
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
@@ -623,6 +710,7 @@ export default function TransitExplorer() {
     if (previewedEtaKey === key) {
       setPreviewedEtaKey(null);
       setRoute(null);
+      setRouteView(null);
       setRouteFlow(null);
       return;
     }
@@ -641,6 +729,7 @@ export default function TransitExplorer() {
       const data = await res.json();
       setRouteMsg(null);
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteView({ feedKey: activeFeed, routeId });
       setRouteFlow(data.flow ?? null);
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
@@ -667,8 +756,14 @@ export default function TransitExplorer() {
   }
 
   // Fetch a stop's details (incl. scheduled arrivals) and record when, so the
-  // arrival countdowns can advance live.
-  async function loadStopInfo(feedKey: string, stopId: string) {
+  // arrival countdowns can advance live. When `fly` is set (e.g. restoring from
+  // a deep link, where we don't know the coords up front) the map recentres on
+  // the loaded stop once its position is known.
+  async function loadStopInfo(
+    feedKey: string,
+    stopId: string,
+    opts?: { fly?: boolean },
+  ) {
     setStopEtas([]); // clear any previous stop's live ETAs
     setPreviewedEtaKey(null); // reset any route preview from a prior stop
     try {
@@ -678,6 +773,14 @@ export default function TransitExplorer() {
       const data = await res.json();
       setStopInfo(data);
       setStopFetchedAt(nowMs);
+      if (opts?.fly && data?.stop?.lat != null && data?.stop?.lon != null) {
+        setSelectedStop({
+          lat: data.stop.lat,
+          lon: data.stop.lon,
+          name: data.stop.name ?? null,
+        });
+        setFlyTo([data.stop.lon, data.stop.lat]);
+      }
     } catch {
       setStopInfo(null);
     }
@@ -777,15 +880,29 @@ export default function TransitExplorer() {
                 Malaysia public transport · realtime positions & schedules
               </p>
             </div>
-            <button
-              onClick={() => setGuideOpen(true)}
-              aria-label="Open user guide"
-              title="How to use this app"
-              data-testid="open-guide"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
-            >
-              ?
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {(stopInfo || routeView) && (
+                <button
+                  onClick={copyShareLink}
+                  aria-label="Copy a shareable link to this view"
+                  title="Copy shareable link"
+                  data-testid="share-link"
+                  className="flex h-8 items-center gap-1 rounded-full border border-slate-300 px-2.5 text-xs font-medium text-slate-600 hover:border-blue-500 hover:text-blue-600"
+                >
+                  <span aria-hidden="true">{linkCopied ? "✓" : "🔗"}</span>
+                  {linkCopied ? "Copied" : "Share"}
+                </button>
+              )}
+              <button
+                onClick={() => setGuideOpen(true)}
+                aria-label="Open user guide"
+                title="How to use this app"
+                data-testid="open-guide"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
+              >
+                ?
+              </button>
+            </div>
           </div>
         </div>
 

@@ -25,6 +25,11 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 - **Traffic status** — an approximate Smooth/Moderate/Heavy "flow" chip on a
   previewed route, derived from the live speeds of its vehicles.
 - **AR view** — camera overlay of nearby vehicles by bearing/distance.
+- **Home shortcuts** — **Recent** items, **Favourites** (star any route/stop),
+  and **Stops near me** (geolocated) fill the empty search view for one-tap return.
+- **Shareable deep links** — the open view is mirrored to the URL
+  (`?feed=&stop=` or `?feed=&route=`) and restored on load; a **Share** button
+  copies the link. URL syncing uses the History API (no navigation).
 - **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 
 ## How it works (and why)
