@@ -78,6 +78,8 @@ test.describe("Search", () => {
     await expect(page.getByTestId("departure-row")).toHaveCount(2);
     await expect(page.getByText("12:15")).toBeVisible();
     await expect(page.getByText("12:45")).toBeVisible();
+    // Live arrival countdown (now=12:00, arrivals 12:15/12:45).
+    await expect(page.getByText("in 15 min")).toBeVisible();
 
     // Clearing the stop hides the panel.
     await page.getByRole("button", { name: "Clear stop" }).click();

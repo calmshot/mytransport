@@ -105,6 +105,7 @@ export async function GET(
   const departures = await db
     .select({
       tripId: stopTimes.tripId,
+      arrival: stopTimes.arrival,
       departure: stopTimes.departure,
       routeId: trips.routeId,
       headsign: trips.headsign,

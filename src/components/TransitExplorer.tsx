@@ -39,6 +39,7 @@ interface StopResult {
 
 interface StopDeparture {
   tripId: string;
+  arrival: string | null;
   departure: string | null;
   routeId: string;
   headsign: string | null;
@@ -65,6 +66,14 @@ function fmtTime(t: string | null): string {
   return `${String(hh).padStart(2, "0")}:${m}${nextDay ? " +1" : ""}`;
 }
 
+/** "HH:MM:SS" -> seconds since midnight (GTFS hours may exceed 24). */
+function secOfDay(t: string | null): number | null {
+  if (!t) return null;
+  const [h, m, s] = t.split(":").map((x) => parseInt(x, 10));
+  if (Number.isNaN(h)) return null;
+  return h * 3600 + (m || 0) * 60 + (s || 0);
+}
+
 export default function TransitExplorer() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [activeFeed, setActiveFeed] = useState<string>("");
@@ -84,6 +93,7 @@ export default function TransitExplorer() {
   } | null>(null);
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [stopInfo, setStopInfo] = useState<StopInfo | null>(null);
+  const [stopFetchedAt, setStopFetchedAt] = useState<number>(0);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [arOpen, setArOpen] = useState(false);
@@ -189,15 +199,7 @@ export default function TransitExplorer() {
       setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
       setFlyTo([s.lon, s.lat]);
     }
-    try {
-      const res = await fetch(
-        `/api/stops/${encodeURIComponent(s.feedKey)}/${encodeURIComponent(s.stopId)}`,
-      );
-      const data = await res.json();
-      setStopInfo(data);
-    } catch {
-      setStopInfo(null);
-    }
+    await loadStopInfo(s.feedKey, s.stopId);
   }
 
   // Clicking a vehicle marker draws that vehicle's route on the map.
@@ -237,26 +239,52 @@ export default function TransitExplorer() {
   }) {
     setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
     if (!activeFeed) return;
+    await loadStopInfo(activeFeed, s.stopId);
+  }
+
+  // Fetch a stop's details (incl. scheduled arrivals) and record when, so the
+  // arrival countdowns can advance live.
+  async function loadStopInfo(feedKey: string, stopId: string) {
     try {
       const res = await fetch(
-        `/api/stops/${encodeURIComponent(activeFeed)}/${encodeURIComponent(s.stopId)}`,
+        `/api/stops/${encodeURIComponent(feedKey)}/${encodeURIComponent(stopId)}`,
       );
       const data = await res.json();
       setStopInfo(data);
+      setStopFetchedAt(Date.now());
     } catch {
       setStopInfo(null);
     }
   }
 
-  // Upcoming scheduled departures for the selected stop (from "now"; falls back
+  // Upcoming scheduled arrivals for the selected stop (from "now"; falls back
   // to all if none remain today).
   const upcoming = useMemo<StopDeparture[]>(() => {
     if (!stopInfo) return [];
-    const future = stopInfo.departures.filter(
-      (d) => d.departure && d.departure >= stopInfo.now,
-    );
+    const future = stopInfo.departures.filter((d) => {
+      const t = d.arrival ?? d.departure;
+      return t && t >= stopInfo.now;
+    });
     return (future.length ? future : stopInfo.departures).slice(0, 20);
   }, [stopInfo]);
+
+  // Live "current time" in the stop's schedule (seconds since midnight, MYT),
+  // advancing from the server's "now" using the per-second tick.
+  const curSec = useMemo(() => {
+    if (!stopInfo) return null;
+    const base = secOfDay(stopInfo.now);
+    if (base == null) return null;
+    return base + Math.max(0, Math.floor((nowMs - stopFetchedAt) / 1000));
+  }, [stopInfo, nowMs, stopFetchedAt]);
+
+  function etaLabel(t: string | null): string | null {
+    const a = secOfDay(t);
+    if (a == null || curSec == null) return null;
+    const mins = Math.round((a - curSec) / 60);
+    if (mins <= 0) return "due";
+    if (mins <= 90) return `in ${mins} min`;
+    return null; // far away — show the clock time only
+  }
 
   const operators = useMemo(() => {
     const map = new Map<string, Feed[]>();
@@ -351,7 +379,7 @@ export default function TransitExplorer() {
                   {stopInfo.stop.name ?? stopInfo.stop.stopId}
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  {stopInfo.feedName} · scheduled departures
+                  {stopInfo.feedName} · next arrivals
                 </p>
               </div>
               <button
@@ -385,35 +413,53 @@ export default function TransitExplorer() {
 
             {upcoming.length === 0 ? (
               <p className="mt-2 text-xs text-slate-400">
-                No scheduled departures found for this stop.
+                No scheduled arrivals found for this stop.
               </p>
             ) : (
               <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
-                {upcoming.map((d) => (
-                  <li
-                    key={`${d.tripId}:${d.departure}`}
-                    data-testid="departure-row"
-                    className="flex items-center justify-between gap-2 text-sm"
-                  >
-                    <span className="min-w-0 truncate">
-                      <span className="font-medium text-slate-900">
-                        {d.route?.shortName ?? d.routeId}
+                {upcoming.map((d) => {
+                  const t = d.arrival ?? d.departure;
+                  const eta = etaLabel(t);
+                  return (
+                    <li
+                      key={`${d.tripId}:${t}`}
+                      data-testid="departure-row"
+                      className="flex items-center justify-between gap-2 text-sm"
+                    >
+                      <span className="min-w-0 truncate">
+                        <span className="font-medium text-slate-900">
+                          {d.route?.shortName ?? d.routeId}
+                        </span>
+                        {d.headsign && (
+                          <span className="text-slate-500"> {d.headsign}</span>
+                        )}
                       </span>
-                      {d.headsign && (
-                        <span className="text-slate-500"> {d.headsign}</span>
-                      )}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-slate-700">
-                      {fmtTime(d.departure)}
-                    </span>
-                  </li>
-                ))}
+                      <span className="shrink-0 text-right">
+                        {eta && (
+                          <span
+                            className={`mr-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${
+                              eta === "due"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-green-100 text-green-700"
+                            }`}
+                          >
+                            {eta}
+                          </span>
+                        )}
+                        <span className="tabular-nums text-slate-500">
+                          {fmtTime(t)}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <p className="mt-2 text-[10px] text-slate-400">
+              Next arrivals ·{" "}
               {stopInfo.serviceFiltered
-                ? "Scheduled times for today's service (not live). Holidays not yet applied."
-                : "Scheduled times (not live); may include other service days."}
+                ? "today's scheduled service (not live GPS); holidays not applied."
+                : "scheduled (not live GPS); may include other service days."}
             </p>
           </div>
         )}

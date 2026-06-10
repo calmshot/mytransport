@@ -146,9 +146,9 @@ const STOP_DETAIL = {
   ],
   departures: [
     // Before "now" — should be filtered out of the upcoming list.
-    { tripId: "t0", departure: "11:30:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
-    { tripId: "t1", departure: "12:15:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
-    { tripId: "t2", departure: "12:45:00", routeId: "KTM1", headsign: "Batu Caves", route: { shortName: "KTM1", longName: "Seremban Line" } },
+    { tripId: "t0", arrival: "11:30:00", departure: "11:30:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
+    { tripId: "t1", arrival: "12:15:00", departure: "12:15:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
+    { tripId: "t2", arrival: "12:45:00", departure: "12:45:00", routeId: "KTM1", headsign: "Batu Caves", route: { shortName: "KTM1", longName: "Seremban Line" } },
   ],
 };
 
