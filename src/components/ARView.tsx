@@ -275,9 +275,9 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
         {heading == null && (
           <button
             onClick={enableCompass}
-            className="rounded bg-white/15 px-2 py-1 text-xs hover:bg-white/25"
+            className="inline-flex animate-pulse items-center gap-1.5 rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg ring-2 ring-blue-300/60 hover:animate-none hover:bg-blue-500"
           >
-            Enable compass
+            <span aria-hidden="true">🧭</span> Enable compass for AR
           </button>
         )}
 
