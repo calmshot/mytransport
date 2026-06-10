@@ -196,10 +196,9 @@ export default function TransitMap({
       // the parent so it can show full stop details.
       map.on("click", "route-stops", (e) => {
         const f = e.features?.[0];
-        if (!f) return;
+        if (!f || f.geometry.type !== "Point") return;
         const props = f.properties as { stopId: string; name: string | null };
-        const [lon, lat] = (f.geometry as { coordinates: [number, number] })
-          .coordinates;
+        const [lon, lat] = f.geometry.coordinates as [number, number];
         const name = props.name ?? props.stopId;
         new maplibregl.Popup({ offset: 8 })
           .setLngLat([lon, lat])
