@@ -933,7 +933,7 @@ export default function TransitExplorer() {
       <aside className="flex w-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:w-96 md:flex-none md:border-t-0 md:border-r md:pb-4">
         <div>
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h1 className="text-lg font-bold text-slate-900">
                 MY Transit Live
               </h1>
@@ -942,6 +942,17 @@ export default function TransitExplorer() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              {activeFeedDef?.hasRealtime && (
+                <button
+                  onClick={() => setArOpen(true)}
+                  aria-label={t("arView")}
+                  title={t("arView")}
+                  data-testid="ar-open"
+                  className="flex h-10 items-center gap-1 rounded-full border border-slate-300 px-3 text-xs font-medium text-slate-600 hover:border-blue-500 hover:text-blue-600 md:h-8 md:px-2.5"
+                >
+                  <span aria-hidden="true">📷</span> AR
+                </button>
+              )}
               {(stopInfo || routeView) && (
                 <button
                   onClick={copyShareLink}
@@ -1017,15 +1028,6 @@ export default function TransitExplorer() {
               <span>{t("feed.noRealtime")}</span>
             )}
           </div>
-
-          {activeFeedDef?.hasRealtime && (
-            <button
-              onClick={() => setArOpen(true)}
-              className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              {t("arView")}
-            </button>
-          )}
         </div>
 
         {/* Search */}
