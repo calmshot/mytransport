@@ -228,6 +228,26 @@ export default function TransitExplorer() {
     setTimeout(() => setRouteMsg((cur) => (cur === msg ? null : cur)), 4000);
   }
 
+  // Clicking a stop on a drawn route opens its details (keeps the route shown).
+  async function openRouteStop(s: {
+    stopId: string;
+    name: string | null;
+    lat: number;
+    lon: number;
+  }) {
+    setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
+    if (!activeFeed) return;
+    try {
+      const res = await fetch(
+        `/api/stops/${encodeURIComponent(activeFeed)}/${encodeURIComponent(s.stopId)}`,
+      );
+      const data = await res.json();
+      setStopInfo(data);
+    } catch {
+      setStopInfo(null);
+    }
+  }
+
   // Upcoming scheduled departures for the selected stop (from "now"; falls back
   // to all if none remain today).
   const upcoming = useMemo<StopDeparture[]>(() => {
@@ -346,6 +366,23 @@ export default function TransitExplorer() {
               </button>
             </div>
 
+            {stopInfo.stop.lat != null && stopInfo.stop.lon != null && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                <span className="tabular-nums">
+                  {stopInfo.stop.lat.toFixed(5)}, {stopInfo.stop.lon.toFixed(5)}
+                </span>{" "}
+                ·{" "}
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${stopInfo.stop.lat},${stopInfo.stop.lon}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 hover:underline"
+                >
+                  Open in Maps
+                </a>
+              </p>
+            )}
+
             {upcoming.length === 0 ? (
               <p className="mt-2 text-xs text-slate-400">
                 No scheduled departures found for this stop.
@@ -446,6 +483,7 @@ export default function TransitExplorer() {
           route={route}
           selectedStop={selectedStop}
           onVehicleClick={openVehicleRoute}
+          onRouteStopClick={openRouteStop}
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}
         />

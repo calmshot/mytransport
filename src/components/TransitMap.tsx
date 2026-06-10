@@ -17,9 +17,26 @@ interface Props {
   selectedStop?: { lat: number; lon: number; name: string | null } | null;
   /** Called when a vehicle marker is clicked (e.g. to show its route). */
   onVehicleClick?: (vehicle: Vehicle) => void;
+  /** Called when one of the drawn route stops is clicked. */
+  onRouteStopClick?: (stop: {
+    stopId: string;
+    name: string | null;
+    lat: number;
+    lon: number;
+  }) => void;
   /** [lon, lat] to fly to when it changes. */
   flyTo?: [number, number] | null;
   vehicleType?: "rail" | "bus";
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ] as string,
+  );
 }
 
 // Free, no-API-key vector style.
@@ -46,6 +63,7 @@ export default function TransitMap({
   route,
   selectedStop,
   onVehicleClick,
+  onRouteStopClick,
   flyTo,
   vehicleType = "bus",
 }: Props) {
@@ -62,6 +80,8 @@ export default function TransitMap({
   // plus the latest onVehicleClick handler.
   const vehByIdRef = useRef<Map<string, Vehicle>>(new Map());
   const onVehicleClickRef = useRef<Props["onVehicleClick"]>(onVehicleClick);
+  const onRouteStopClickRef =
+    useRef<Props["onRouteStopClick"]>(onRouteStopClick);
 
   // Sync vehicle markers on the map against the latest vehicles. Safe to call
   // any time; recreates markers if markersRef was cleared (e.g. after the map
@@ -171,6 +191,37 @@ export default function TransitMap({
           "circle-stroke-width": 2,
         },
       });
+
+      // Make route stops interactive: popup with name + coordinates, and notify
+      // the parent so it can show full stop details.
+      map.on("click", "route-stops", (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const props = f.properties as { stopId: string; name: string | null };
+        const [lon, lat] = (f.geometry as { coordinates: [number, number] })
+          .coordinates;
+        const name = props.name ?? props.stopId;
+        new maplibregl.Popup({ offset: 8 })
+          .setLngLat([lon, lat])
+          .setHTML(
+            `<strong>${escapeHtml(String(name))}</strong><br/>` +
+              `<span style="color:#64748b">${lat.toFixed(5)}, ${lon.toFixed(5)}</span>`,
+          )
+          .addTo(map);
+        onRouteStopClickRef.current?.({
+          stopId: props.stopId,
+          name: props.name,
+          lat,
+          lon,
+        });
+      });
+      map.on("mouseenter", "route-stops", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "route-stops", () => {
+        map.getCanvas().style.cursor = "";
+      });
+
       // Re-apply any markers (covers the map being rebuilt under Strict Mode).
       renderMarkers();
     });
@@ -223,7 +274,7 @@ export default function TransitMap({
         .filter((s) => s.lat != null && s.lon != null)
         .map((s) => ({
           type: "Feature",
-          properties: { name: s.name ?? s.stopId },
+          properties: { stopId: s.stopId, name: s.name ?? s.stopId },
           geometry: { type: "Point", coordinates: [s.lon as number, s.lat as number] },
         })),
     });
@@ -262,10 +313,11 @@ export default function TransitMap({
   // Mirror the latest props into refs and sync markers on the map.
   useEffect(() => {
     onVehicleClickRef.current = onVehicleClick;
+    onRouteStopClickRef.current = onRouteStopClick;
     vehiclesRef.current = vehicles;
     vehicleTypeRef.current = vehicleType;
     renderMarkers();
-  }, [vehicles, vehicleType, onVehicleClick, renderMarkers]);
+  }, [vehicles, vehicleType, onVehicleClick, onRouteStopClick, renderMarkers]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }
