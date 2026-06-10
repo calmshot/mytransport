@@ -165,8 +165,10 @@ export default function TransitExplorer() {
   // Label of what's loading from a map click (vehicle route / stop), shown as
   // a pill over the map. null = nothing loading.
   const [mapLoading, setMapLoading] = useState<string | null>(null);
-  // routeId currently previewed from a stop's live-vehicle list (for highlight).
-  const [previewedRouteId, setPreviewedRouteId] = useState<string | null>(null);
+  // The live-vehicle row currently previewed, keyed by route+direction (the
+  // same key the ETA endpoint dedupes on) so two directions of one route — or
+  // several routes at a busy stop — each highlight independently.
+  const [previewedEtaKey, setPreviewedEtaKey] = useState<string | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -365,9 +367,16 @@ export default function TransitExplorer() {
   // Preview a route on the map from a stop's live-vehicle list. Unlike opening
   // a route from search, this keeps the selected stop + its panel in place so
   // the user can compare arrivals while seeing where the vehicle is heading.
-  async function previewEtaRoute(routeId: string) {
+  // Tapping the already-previewed row again clears the preview.
+  async function previewEtaRoute(routeId: string, headsign: string | null) {
     if (!activeFeed) return;
-    setPreviewedRouteId(routeId);
+    const key = `${routeId}|${headsign ?? ""}`;
+    if (previewedEtaKey === key) {
+      setPreviewedEtaKey(null);
+      setRoute(null);
+      return;
+    }
+    setPreviewedEtaKey(key);
     setMapLoading("Loading route…");
     try {
       const res = await fetch(
@@ -408,7 +417,7 @@ export default function TransitExplorer() {
   // arrival countdowns can advance live.
   async function loadStopInfo(feedKey: string, stopId: string) {
     setStopEtas([]); // clear any previous stop's live ETAs
-    setPreviewedRouteId(null); // reset any route preview from a prior stop
+    setPreviewedEtaKey(null); // reset any route preview from a prior stop
     try {
       const res = await fetch(
         `/api/stops/${encodeURIComponent(feedKey)}/${encodeURIComponent(stopId)}`,
@@ -650,16 +659,17 @@ export default function TransitExplorer() {
                 </p>
                 <ul className="space-y-1">
                   {stopEtas.map((e) => {
-                    const active = previewedRouteId === e.routeId;
+                    const active =
+                      previewedEtaKey === `${e.routeId}|${e.headsign ?? ""}`;
                     return (
                       <li
                         key={`${e.routeId}:${e.headsign ?? ""}:${e.vehicleId ?? e.label}`}
                         data-testid="eta-row"
                       >
                         <button
-                          onClick={() => previewEtaRoute(e.routeId)}
+                          onClick={() => previewEtaRoute(e.routeId, e.headsign ?? null)}
                           data-testid="eta-preview"
-                          aria-label={`Preview route ${e.label} on the map`}
+                          aria-label={`Preview route ${e.label}${e.headsign ? ` toward ${e.headsign}` : ""} on the map`}
                           aria-pressed={active}
                           className={`flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-emerald-100 ${
                             active ? "bg-emerald-100 ring-1 ring-emerald-400" : ""
@@ -678,7 +688,7 @@ export default function TransitExplorer() {
                                 </span>
                               )}
                               <span className="block text-[10px] text-emerald-700/80">
-                                {active ? "Showing route on map" : "View route"}
+                                {active ? "Showing route — tap to hide" : "View route"}
                               </span>
                             </span>
                           </span>

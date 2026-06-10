@@ -170,6 +170,8 @@ export interface MockOptions {
    * the UI (default true). Set false in the guide spec to test first-run behaviour.
    */
   markGuideSeen?: boolean;
+  /** Override the live ETA rows for the open stop (e.g. multiple routes). */
+  etasOverride?: unknown[];
 }
 
 /**
@@ -253,7 +255,7 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
     json(route, {
       feedKey: "ktmb",
       stopId: "19100",
-      etas: [
+      etas: opts.etasOverride ?? [
         { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3 },
       ],
     }),

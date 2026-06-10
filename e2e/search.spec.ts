@@ -110,10 +110,52 @@ test.describe("Search", () => {
     await routeReq;
 
     // Row reflects that its route is now shown, and the stop panel stays open.
-    await expect(preview).toContainText("Showing route on map");
+    await expect(preview).toContainText("Showing route — tap to hide");
     await expect(
       page.getByRole("heading", { name: "KL SENTRAL" }),
     ).toBeVisible();
+
+    // Tapping the active row again toggles the preview off.
+    await preview.click();
+    await expect(preview).toContainText("View route");
+  });
+
+  test("two directions of one route preview independently", async ({ page }) => {
+    // Same route, two directions (the ETA endpoint dedupes per route+direction).
+    await page.route("**/api/stops/*/*/eta", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          feedKey: "ktmb",
+          stopId: "19100",
+          etas: [
+            { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3 },
+            { routeId: "KTM1", label: "KTM1", headsign: "Batu Caves", vehicleId: "T009", distM: 1500, etaMin: 6 },
+          ],
+        }),
+      }),
+    );
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+
+    const rows = page.getByTestId("eta-preview");
+    await expect(rows).toHaveCount(2);
+
+    // Previewing one direction must NOT highlight the other (keyed by direction).
+    await rows.first().click();
+    await expect(rows.first()).toContainText("Showing route — tap to hide");
+    await expect(rows.nth(1)).toContainText("View route");
+
+    // Switching to the other direction moves the highlight.
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toContainText("Showing route — tap to hide");
+    await expect(rows.first()).toContainText("View route");
   });
 
   test("clearing the query removes results", async ({ page }) => {
