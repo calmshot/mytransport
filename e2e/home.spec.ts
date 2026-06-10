@@ -9,7 +9,7 @@ test.describe("Home / layout", () => {
 
   test("renders the app header and tagline", async ({ page }) => {
     await expect(
-      page.getByRole("heading", { name: "MY Transit Live" }),
+      page.getByRole("heading", { name: "MY Transport Live" }),
     ).toBeVisible();
     await expect(
       page.getByText(/Malaysia public transport/i),

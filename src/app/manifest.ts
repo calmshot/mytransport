@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 // Web app manifest (served at /manifest.webmanifest, auto-linked by Next).
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "MY Transit Live",
-    short_name: "Transit Live",
+    name: "MY Transport Live",
+    short_name: "Transport Live",
     description:
       "Track Malaysia's buses and trains in real time — live positions, arrivals and routes.",
     start_url: "/",

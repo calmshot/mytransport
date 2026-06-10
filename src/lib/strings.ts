@@ -77,7 +77,7 @@ const STR: Record<string, string> = {
   "guide.back": "Back",
   "guide.next": "Next",
   "guide.getStarted": "Get started",
-  "guide.s1.title": "Welcome to MY Transit Live",
+  "guide.s1.title": "Welcome to MY Transport Live",
   "guide.s1.body":
     "Track Malaysia's buses and trains in real time — see where they are right now and when they'll arrive. Here's a 30-second tour.",
   "guide.s2.title": "Search a route or stop",
@@ -111,6 +111,8 @@ const STR: Record<string, string> = {
   "journey.directNote": "Direct trips only — no transfers. Times are scheduled.",
   "journey.min": "{n} min",
   "journey.remove": "Remove",
+  "journey.viewOnMap": "Tap to show on map",
+  "journey.showingOnMap": "Showing on map",
 };
 
 /** Look up a UI string by key, interpolating `{name}` placeholders from `vars`. */

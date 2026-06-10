@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Offline — MY Transit Live",
+  title: "Offline — MY Transport Live",
 };
 
 // Lightweight offline fallback served by the service worker when a navigation
@@ -14,8 +14,8 @@ export default function OfflinePage() {
       </div>
       <h1 className="text-xl font-bold text-slate-900">You&apos;re offline</h1>
       <p className="max-w-sm text-sm leading-relaxed text-slate-600">
-        MY Transit Live needs a connection to show live bus and train positions.
-        Reconnect and try again.
+        MY Transport Live needs a connection to show live bus and train
+        positions. Reconnect and try again.
       </p>
       {/* A plain anchor (full document reload) so the app + service worker
           re-bootstrap from scratch once the connection is back. */}

@@ -12,7 +12,7 @@ test.describe("User guide / onboarding", () => {
 
     const guide = page.getByTestId("user-guide");
     await expect(guide).toBeVisible();
-    await expect(page.getByText("Welcome to MY Transit Live")).toBeVisible();
+    await expect(page.getByText("Welcome to MY Transport Live")).toBeVisible();
     await expect(page.getByText("Step 1 of 6")).toBeVisible();
 
     // Step through with Next.

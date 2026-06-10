@@ -1,4 +1,4 @@
-/* MY Transit Live — lightweight offline service worker.
+/* MY Transport Live — lightweight offline service worker.
  *
  * Strategy:
  *  - Precache a minimal offline fallback page on install.

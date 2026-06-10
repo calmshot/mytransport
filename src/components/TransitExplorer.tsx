@@ -323,6 +323,8 @@ export default function TransitExplorer() {
   const [favs, setFavs] = useState<SavedItem[]>([]);
   // Which home sections are collapsed (persisted). Keys: "nearby"|"fav"|"recent".
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // The open-stop panel, so we can scroll it into view when a stop is opened.
+  const stopPanelRef = useRef<HTMLDivElement | null>(null);
   // Key of the search result currently being opened ("route:feed:id" or
   // "stop:feed:id"), so we can show a spinner on the clicked row.
   const [openingKey, setOpeningKey] = useState<string | null>(null);
@@ -413,6 +415,21 @@ export default function TransitExplorer() {
       return next;
     });
   }
+
+  // When a stop is opened (from the list or the map) bring its schedule panel
+  // into view — on mobile especially it can render below the fold.
+  useEffect(() => {
+    if (!stopInfo) return;
+    const id = requestAnimationFrame(() => {
+      stopPanelRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+    return () => cancelAnimationFrame(id);
+    // Re-run only when the opened stop changes, not on every poll/re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stopInfo?.feedKey, stopInfo?.stop.stopId]);
 
   function recordRecent(entry: SavedItem) {
     setRecents((cur) => {
@@ -935,7 +952,7 @@ export default function TransitExplorer() {
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-slate-900">
-                MY Transit Live
+                MY Transport Live
               </h1>
               <p className="text-xs text-slate-500">
                 {t("tagline")}
@@ -1337,7 +1354,10 @@ export default function TransitExplorer() {
 
         {/* Selected stop: scheduled departures */}
         {stopInfo && (
-          <div className="rounded-md border border-slate-200 p-3">
+          <div
+            ref={stopPanelRef}
+            className="scroll-mt-2 rounded-md border border-slate-200 p-3"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">

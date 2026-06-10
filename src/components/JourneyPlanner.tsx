@@ -157,6 +157,8 @@ export default function JourneyPlanner({
   );
   const [conns, setConns] = useState<Connection[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
+  // Index of the connection the user tapped (drawn on the map), for feedback.
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   async function find() {
     if (!from || !to) return;
@@ -169,6 +171,7 @@ export default function JourneyPlanner({
     setState("loading");
     setMsg(null);
     setConns([]);
+    setActiveIdx(null);
     try {
       const res = await fetch(
         `/api/journey?feed=${encodeURIComponent(from.feedKey)}&from=${encodeURIComponent(
@@ -283,20 +286,27 @@ export default function JourneyPlanner({
                 {conns.map((c, i) => {
                   const code =
                     c.route?.shortName ?? c.route?.longName ?? c.routeId;
+                  const active = activeIdx === i;
                   return (
                     <li key={`${c.tripId}:${i}`}>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setActiveIdx(i);
                           onShowRoute(
                             from!.feedKey,
                             c.routeId,
                             c.route?.shortName ?? null,
                             c.route?.longName ?? null,
-                          )
-                        }
+                          );
+                        }}
                         data-testid="journey-result"
-                        className="flex w-full items-center justify-between gap-2 rounded px-2 py-2.5 text-left text-sm hover:bg-slate-100 md:py-1.5"
+                        aria-pressed={active}
+                        className={`flex w-full items-center justify-between gap-2 rounded px-2 py-2.5 text-left text-sm md:py-1.5 ${
+                          active
+                            ? "bg-blue-50 ring-1 ring-blue-400"
+                            : "hover:bg-slate-100"
+                        }`}
                       >
                         <span className="min-w-0">
                           <span className="font-medium text-slate-900">
@@ -307,6 +317,15 @@ export default function JourneyPlanner({
                           )}
                           <span className="block text-[11px] text-slate-400">
                             {fmtClock(c.depA)} → {fmtClock(c.arrB)}
+                          </span>
+                          <span
+                            className={`block text-[10px] ${
+                              active ? "text-blue-700" : "text-blue-600/80"
+                            }`}
+                          >
+                            {active
+                              ? `✓ ${t("journey.showingOnMap")}`
+                              : `${t("journey.viewOnMap")} →`}
                           </span>
                         </span>
                         {c.durationMin != null && (

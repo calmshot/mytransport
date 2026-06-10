@@ -6,7 +6,7 @@ test.describe("PWA", () => {
     const res = await page.request.get("/manifest.webmanifest");
     expect(res.ok()).toBeTruthy();
     const m = await res.json();
-    expect(m.name).toBe("MY Transit Live");
+    expect(m.name).toBe("MY Transport Live");
     expect(m.display).toBe("standalone");
     expect(m.theme_color).toBe("#2563eb");
     // Needs at least a 192px and a 512px icon to be installable.

@@ -14,14 +14,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MY Transit Live — Malaysia Public Transport",
+  title: "MY Transport Live — Malaysia Public Transport",
   description:
     "Search Malaysia public transport routes and stops and track buses and trains in real time, powered by data.gov.my GTFS APIs.",
-  applicationName: "MY Transit Live",
+  applicationName: "MY Transport Live",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "MY Transit Live",
+    title: "MY Transport Live",
   },
   icons: {
     icon: "/icon-192.png",

@@ -58,9 +58,16 @@ test.describe("Journey planner", () => {
       .click();
     await page.getByTestId("journey-find").click();
 
-    await page.getByTestId("journey-result").first().click();
+    // Each result advertises that it's tappable.
+    const first = page.getByTestId("journey-result").first();
+    await expect(first).toContainText(/show on map/i);
 
-    // Drawing a route surfaces the Share affordance (a route view is open).
+    await first.click();
+
+    // Tapping gives clear feedback (pressed + "Showing on map") and draws the
+    // route (the Share affordance appears for the open route view).
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await expect(first).toContainText(/showing on map/i);
     await expect(page.getByTestId("share-link")).toBeVisible();
   });
 });
