@@ -63,6 +63,20 @@ test.describe("Realtime vehicles", () => {
     await routeReq;
   });
 
+  test("shows a message when a vehicle's route isn't in the data", async ({
+    page,
+  }) => {
+    await setupMocks(page, { routeNotFound: true });
+    await page.goto("/");
+    await expect(page.locator(".veh-marker")).toHaveCount(
+      VEHICLES_BY_FEED["ktmb"].length,
+    );
+    await page.locator(".veh-marker").first().click();
+    await expect(page.getByTestId("route-msg")).toContainText(
+      /isn.t in the schedule data/i,
+    );
+  });
+
   test("schedule-only feed shows no markers and an explanatory message", async ({
     page,
   }) => {

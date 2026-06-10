@@ -84,6 +84,7 @@ export default function TransitExplorer() {
   } | null>(null);
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [stopInfo, setStopInfo] = useState<StopInfo | null>(null);
+  const [routeMsg, setRouteMsg] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [arOpen, setArOpen] = useState(false);
 
@@ -208,12 +209,23 @@ export default function TransitExplorer() {
       const res = await fetch(
         `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(v.routeId)}`,
       );
-      if (!res.ok) return; // realtime route_id may not exist in static data
+      if (!res.ok) {
+        // Some realtime route_ids (e.g. certain Penang variants) don't exist in
+        // the static GTFS, so there's no route to draw — tell the user.
+        flashRouteMsg(`Route "${v.routeId}" isn't in the schedule data yet.`);
+        return;
+      }
       const data = await res.json();
+      setRouteMsg(null);
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
     } catch {
-      /* ignore */
+      flashRouteMsg("Couldn't load that route. Please try again.");
     }
+  }
+
+  function flashRouteMsg(msg: string) {
+    setRouteMsg(msg);
+    setTimeout(() => setRouteMsg((cur) => (cur === msg ? null : cur)), 4000);
   }
 
   // Upcoming scheduled departures for the selected stop (from "now"; falls back
@@ -437,6 +449,14 @@ export default function TransitExplorer() {
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}
         />
+        {routeMsg && (
+          <div
+            data-testid="route-msg"
+            className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-md bg-slate-900/85 px-3 py-1.5 text-xs text-white shadow-lg"
+          >
+            {routeMsg}
+          </div>
+        )}
       </main>
 
       {arOpen && (

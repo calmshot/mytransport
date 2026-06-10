@@ -163,6 +163,8 @@ function json(route: Route, body: unknown) {
 export interface MockOptions {
   /** Override the /api/vehicles response (e.g. to test the stale/cached badge). */
   vehiclesOverride?: (feedKey: string) => unknown;
+  /** Make /api/routes/* return 404 (e.g. a realtime route_id not in static GTFS). */
+  routeNotFound?: boolean;
 }
 
 /**
@@ -199,6 +201,15 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
   });
 
   // Route + stop details.
-  await page.route("**/api/routes/**", (route) => json(route, ROUTE_DETAIL));
+  await page.route("**/api/routes/**", (route) => {
+    if (opts.routeNotFound) {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "route not found" }),
+      });
+    }
+    return json(route, ROUTE_DETAIL);
+  });
   await page.route("**/api/stops/**", (route) => json(route, STOP_DETAIL));
 }
