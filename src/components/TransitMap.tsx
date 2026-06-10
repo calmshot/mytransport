@@ -15,6 +15,8 @@ interface Props {
   route?: RouteShape | null;
   /** A single stop to pin on the map (e.g. from a search selection). */
   selectedStop?: { lat: number; lon: number; name: string | null } | null;
+  /** Called when a vehicle marker is clicked (e.g. to show its route). */
+  onVehicleClick?: (vehicle: Vehicle) => void;
   /** [lon, lat] to fly to when it changes. */
   flyTo?: [number, number] | null;
   vehicleType?: "rail" | "bus";
@@ -43,6 +45,7 @@ export default function TransitMap({
   vehicles,
   route,
   selectedStop,
+  onVehicleClick,
   flyTo,
   vehicleType = "bus",
 }: Props) {
@@ -55,6 +58,10 @@ export default function TransitMap({
   // the map "load" handler) always see current data without re-subscribing.
   const vehiclesRef = useRef<Vehicle[]>([]);
   const vehicleTypeRef = useRef(vehicleType);
+  // Latest vehicle data by id (so a marker's click handler reads current data),
+  // plus the latest onVehicleClick handler.
+  const vehByIdRef = useRef<Map<string, Vehicle>>(new Map());
+  const onVehicleClickRef = useRef<Props["onVehicleClick"]>(onVehicleClick);
 
   // Sync vehicle markers on the map against the latest vehicles. Safe to call
   // any time; recreates markers if markersRef was cleared (e.g. after the map
@@ -65,9 +72,11 @@ export default function TransitMap({
     const markers = markersRef.current;
     const vt = vehicleTypeRef.current;
     const seen = new Set<string>();
+    const byId = vehByIdRef.current;
 
     for (const v of vehiclesRef.current) {
       seen.add(v.id);
+      byId.set(v.id, v);
       const existing = markers.get(v.id);
       if (existing) {
         existing.setLngLat([v.lon, v.lat]);
@@ -78,6 +87,10 @@ export default function TransitMap({
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
         el.appendChild(inner);
+        el.addEventListener("click", () => {
+          const current = vehByIdRef.current.get(v.id);
+          if (current) onVehicleClickRef.current?.(current);
+        });
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([v.lon, v.lat])
           .setPopup(
@@ -94,6 +107,7 @@ export default function TransitMap({
       if (!seen.has(id)) {
         marker.remove();
         markers.delete(id);
+        byId.delete(id);
       }
     }
   }, []);
@@ -247,10 +261,11 @@ export default function TransitMap({
 
   // Mirror the latest props into refs and sync markers on the map.
   useEffect(() => {
+    onVehicleClickRef.current = onVehicleClick;
     vehiclesRef.current = vehicles;
     vehicleTypeRef.current = vehicleType;
     renderMarkers();
-  }, [vehicles, vehicleType, renderMarkers]);
+  }, [vehicles, vehicleType, onVehicleClick, renderMarkers]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

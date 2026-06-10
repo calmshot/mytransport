@@ -1,9 +1,11 @@
 # MY Transit Live
 
+**Live: https://mytransport-live.vercel.app**
+
 Search Malaysia's public transport (KTMB rail, Prasarana LRT/MRT/Monorail/Bus,
-BAS.MY stage buses) and track buses and trains in **real time** on a map — plus
-an **AR camera view** that overlays nearby vehicles by compass bearing and
-distance within a selectable radius.
+BAS.MY stage buses) and track buses and trains in **real time** on a map — tap a
+vehicle to see its route — plus an **AR camera view** that overlays nearby
+vehicles by compass bearing and distance within a selectable radius.
 
 Powered entirely by the free [data.gov.my Open API](https://developer.data.gov.my/)
 GTFS (static schedules) and GTFS-Realtime (live vehicle positions) feeds.

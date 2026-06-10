@@ -199,6 +199,23 @@ export default function TransitExplorer() {
     }
   }
 
+  // Clicking a vehicle marker draws that vehicle's route on the map.
+  async function openVehicleRoute(v: Vehicle) {
+    if (!v.routeId || !activeFeed) return;
+    setSelectedStop(null);
+    setStopInfo(null);
+    try {
+      const res = await fetch(
+        `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(v.routeId)}`,
+      );
+      if (!res.ok) return; // realtime route_id may not exist in static data
+      const data = await res.json();
+      setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+    } catch {
+      /* ignore */
+    }
+  }
+
   // Upcoming scheduled departures for the selected stop (from "now"; falls back
   // to all if none remain today).
   const upcoming = useMemo<StopDeparture[]>(() => {
@@ -416,6 +433,7 @@ export default function TransitExplorer() {
           vehicles={vehicles}
           route={route}
           selectedStop={selectedStop}
+          onVehicleClick={openVehicleRoute}
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}
         />

@@ -51,6 +51,18 @@ test.describe("Realtime vehicles", () => {
     await expect(page.locator(".maplibregl-popup")).toContainText("KTM1");
   });
 
+  test("clicking a marker loads that vehicle's route", async ({ page }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await expect(page.locator(".veh-marker")).toHaveCount(
+      VEHICLES_BY_FEED["ktmb"].length,
+    );
+    // Train 1's routeId is KTM1 — clicking should request its route detail.
+    const routeReq = page.waitForRequest(/\/api\/routes\/ktmb\/KTM1/);
+    await page.locator(".veh-marker").first().click();
+    await routeReq;
+  });
+
   test("schedule-only feed shows no markers and an explanatory message", async ({
     page,
   }) => {
