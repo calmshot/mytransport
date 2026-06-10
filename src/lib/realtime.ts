@@ -12,7 +12,11 @@ import { acquireRealtimeSlot, cacheGet, cacheSet } from "./cache";
  *   3. decodes protobuf -> plain JSON for the browser.
  */
 
-const CACHE_TTL = 30; // seconds; aligns with upstream update cadence
+// Kept below the client's 30s poll interval so the cache reliably expires
+// before each poll. (If it equalled 30s, the entry — written after upstream
+// latency — would still be valid at the next poll, so every other poll served
+// a stale snapshot and the feed only appeared to refresh every ~60s.)
+const CACHE_TTL = 25; // seconds; < client poll interval, still ≤4 fetches/min
 const STALE_TTL = 300; // keep a fallback copy up to 5 min for back-off cases
 
 export interface Vehicle {
