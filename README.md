@@ -30,12 +30,9 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 - **Shareable deep links** — the open view is mirrored to the URL
   (`?feed=&stop=` or `?feed=&route=`) and restored on load; a **Share** button
   copies the link. URL syncing uses the History API (no navigation).
-- **Bahasa Malaysia / English** — a one-tap header toggle switches all UI chrome
-  (auto-detected from the browser on first visit, persisted to localStorage). A
-  tiny in-house dictionary (`src/components/LanguageProvider.tsx`), no deps.
 - **Installable PWA** — web app manifest + icons + a hand-rolled service worker
   (`public/sw.js`) for offline-lite: static assets are cached
-  stale-while-revalidate and navigations fall back to a bilingual `/offline`
+  stale-while-revalidate and navigations fall back to an `/offline`
   page (API/realtime is never cached). SW registers in production only.
 - **Journey planner** — a direct ("one-seat ride") trip finder: pick an origin
   and destination and see trips that serve both stops in order, with departure/

@@ -31,13 +31,14 @@ test.describe("PWA", () => {
     );
   });
 
-  test("renders a bilingual offline fallback page", async ({ page }) => {
+  test("renders an offline fallback page", async ({ page }) => {
     await page.goto("/offline");
     await expect(
       page.getByRole("heading", { name: /offline/i }),
     ).toBeVisible();
-    // Bahasa Malaysia copy is present too.
-    await expect(page.getByText(/luar talian/i)).toBeVisible();
+    await expect(
+      page.getByText(/needs a connection to show live bus and train/i),
+    ).toBeVisible();
   });
 
   test("serves the service worker", async ({ page }) => {

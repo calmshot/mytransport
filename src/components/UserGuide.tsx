@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useLang } from "@/components/LanguageProvider";
+import { t } from "@/lib/strings";
 
 /**
  * Interactive first-run onboarding guide.
@@ -28,7 +28,6 @@ const STEP_ICONS: { icon: React.ReactNode; key: string }[] = [
 ];
 
 export default function UserGuide({ open, onClose }: Props) {
-  const { t } = useLang();
   const [step, setStep] = useState(0);
   const last = STEP_ICONS.length - 1;
 

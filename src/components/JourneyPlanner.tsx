@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useLang } from "@/components/LanguageProvider";
+import { t } from "@/lib/strings";
 
 interface StopResult {
   feedKey: string;
@@ -46,7 +46,6 @@ function StopPicker({
   feedScope?: string;
   testid: string;
 }) {
-  const { t } = useLang();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<StopResult[]>([]);
 
@@ -150,7 +149,6 @@ export default function JourneyPlanner({
     longName: string | null,
   ) => void;
 }) {
-  const { t } = useLang();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState<StopResult | null>(null);
   const [to, setTo] = useState<StopResult | null>(null);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { RouteShape, VehicleInfo } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
-import { useLang } from "@/components/LanguageProvider";
+import { t } from "@/lib/strings";
 import JourneyPlanner from "@/components/JourneyPlanner";
 
 const TransitMap = dynamic(() => import("@/components/TransitMap"), {
@@ -265,7 +265,6 @@ function SectionHeader({
 }
 
 export default function TransitExplorer() {
-  const { t, lang, toggle } = useLang();
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [activeFeed, setActiveFeed] = useState<string>("");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -943,15 +942,6 @@ export default function TransitExplorer() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                onClick={toggle}
-                aria-label={t("lang.toggle")}
-                title={t("lang.toggle")}
-                data-testid="lang-toggle"
-                className="flex h-8 items-center rounded-full border border-slate-300 px-2.5 text-xs font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
-              >
-                {lang === "en" ? "BM" : "EN"}
-              </button>
               {(stopInfo || routeView) && (
                 <button
                   onClick={copyShareLink}
