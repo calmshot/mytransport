@@ -80,9 +80,10 @@ test.describe("Search", () => {
     await expect(page.getByText("12:45")).toBeVisible();
     // Live arrival countdown (now=12:00, arrivals 12:15/12:45).
     await expect(page.getByText("in 15 min")).toBeVisible();
-    // Approximate live ETA from vehicle positions.
+    // Approximate live ETA from vehicle positions, with direction.
     await expect(page.getByTestId("eta-row")).toHaveCount(1);
     await expect(page.getByText("~3 min")).toBeVisible();
+    await expect(page.getByText("→ Pulau Sebang")).toBeVisible();
 
     // Clearing the stop hides the panel.
     await page.getByRole("button", { name: "Clear stop" }).click();

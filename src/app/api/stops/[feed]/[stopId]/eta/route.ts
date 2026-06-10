@@ -111,9 +111,13 @@ export async function GET(
   const stopLat = stop.lat;
   const stopLon = stop.lon;
 
-  // Routes serving this stop + which shapes those routes use.
+  // Routes serving this stop + which shapes/directions those routes use.
   const servingRows = await db
-    .selectDistinct({ routeId: trips.routeId, shapeId: trips.shapeId })
+    .selectDistinct({
+      routeId: trips.routeId,
+      shapeId: trips.shapeId,
+      headsign: trips.headsign,
+    })
     .from(stopTimes)
     .innerJoin(
       trips,
@@ -127,11 +131,16 @@ export async function GET(
   }
 
   const shapesByRoute = new Map<string, string[]>();
+  const shapeHeadsign = new Map<string, string | null>();
   for (const r of servingRows) {
     if (!r.shapeId) continue;
     const arr = shapesByRoute.get(r.routeId) ?? [];
     if (!arr.includes(r.shapeId)) arr.push(r.shapeId);
     shapesByRoute.set(r.routeId, arr);
+    // Remember a representative destination (direction) per shape.
+    if (r.headsign && !shapeHeadsign.get(r.shapeId)) {
+      shapeHeadsign.set(r.shapeId, r.headsign);
+    }
   }
 
   const routeRows = await db
@@ -174,11 +183,55 @@ export async function GET(
     shapeMeta.set(sid, { pts, cum, stopAlong: s.along, stopPerp: s.perp });
   }
 
+  // For shapes with no trip_headsign (e.g. Rapid Bus KL), derive a direction
+  // label from the destination (last stop) of a representative trip.
+  const needDest = [...shapeMeta.keys()].filter((sid) => !shapeHeadsign.get(sid));
+  if (needDest.length) {
+    const tripRows = await db
+      .select({ shapeId: trips.shapeId, tripId: trips.tripId })
+      .from(trips)
+      .where(and(eq(trips.feedKey, feedKey), inArray(trips.shapeId, needDest)));
+    const repTripByShape = new Map<string, string>();
+    for (const t of tripRows) {
+      if (t.shapeId && !repTripByShape.has(t.shapeId)) {
+        repTripByShape.set(t.shapeId, t.tripId);
+      }
+    }
+    const repTripIds = [...repTripByShape.values()];
+    if (repTripIds.length) {
+      const stRows = await db
+        .select({ tripId: stopTimes.tripId, stopId: stopTimes.stopId, seq: stopTimes.seq })
+        .from(stopTimes)
+        .where(and(eq(stopTimes.feedKey, feedKey), inArray(stopTimes.tripId, repTripIds)));
+      const lastStopByTrip = new Map<string, { stopId: string; seq: number }>();
+      for (const s of stRows) {
+        const cur = lastStopByTrip.get(s.tripId);
+        if (!cur || s.seq > cur.seq) lastStopByTrip.set(s.tripId, { stopId: s.stopId, seq: s.seq });
+      }
+      const lastStopIds = [
+        ...new Set([...lastStopByTrip.values()].map((x) => x.stopId)),
+      ];
+      const nameById = new Map<string, string | null>();
+      if (lastStopIds.length) {
+        const nameRows = await db
+          .select({ stopId: stops.stopId, name: stops.name })
+          .from(stops)
+          .where(and(eq(stops.feedKey, feedKey), inArray(stops.stopId, lastStopIds)));
+        for (const n of nameRows) nameById.set(n.stopId, n.name);
+      }
+      for (const [sid, tid] of repTripByShape) {
+        const last = lastStopByTrip.get(tid);
+        if (last) shapeHeadsign.set(sid, nameById.get(last.stopId) ?? null);
+      }
+    }
+  }
+
   const { vehicles, fetchedAt, stale } = await getVehicles(feedKey);
 
   type Eta = {
     routeId: string;
     label: string;
+    headsign: string | null;
     vehicleId: string;
     distM: number;
     etaMin: number;
@@ -196,7 +249,8 @@ export async function GET(
     const candidateShapes = shapesByRoute.get(r.routeId) ?? [];
 
     // Along-route estimate using the best-fitting shape.
-    let bestAlong: { remaining: number; perp: number } | null = null;
+    let bestAlong: { remaining: number; perp: number; shapeId: string } | null =
+      null;
     for (const sid of candidateShapes) {
       const meta = shapeMeta.get(sid);
       if (!meta || meta.stopPerp > STOP_MAX_PERP_M) continue;
@@ -206,7 +260,7 @@ export async function GET(
       const remaining = Math.max(0, meta.stopAlong - vs.along);
       if (remaining > MAX_ALONG_M) continue;
       if (!bestAlong || vs.perp < bestAlong.perp) {
-        bestAlong = { remaining, perp: vs.perp };
+        bestAlong = { remaining, perp: vs.perp, shapeId: sid };
       }
     }
 
@@ -214,6 +268,7 @@ export async function GET(
       all.push({
         routeId: r.routeId,
         label: r.shortName ?? r.longName ?? r.routeId,
+        headsign: shapeHeadsign.get(bestAlong.shapeId) ?? null,
         vehicleId: v.id,
         distM: Math.round(bestAlong.remaining),
         etaMin: Math.max(1, Math.round(bestAlong.remaining / speed / 60)),
@@ -233,6 +288,7 @@ export async function GET(
       all.push({
         routeId: r.routeId,
         label: r.shortName ?? r.longName ?? r.routeId,
+        headsign: null,
         vehicleId: v.id,
         distM: Math.round(dist),
         etaMin: Math.max(1, Math.round(dist / speed / 60)),
@@ -241,11 +297,13 @@ export async function GET(
     }
   }
 
-  const byRoute = new Map<string, Eta>();
+  // Soonest vehicle per route+direction (so both directions can appear).
+  const byKey = new Map<string, Eta>();
   for (const e of all.sort((a, b) => a.etaMin - b.etaMin)) {
-    if (!byRoute.has(e.routeId)) byRoute.set(e.routeId, e);
+    const key = `${e.routeId}|${e.headsign ?? ""}`;
+    if (!byKey.has(key)) byKey.set(key, e);
   }
-  const etas = [...byRoute.values()].sort((a, b) => a.etaMin - b.etaMin).slice(0, 8);
+  const etas = [...byKey.values()].sort((a, b) => a.etaMin - b.etaMin).slice(0, 8);
 
   return NextResponse.json({ feedKey, stopId, fetchedAt, stale, etas });
 }

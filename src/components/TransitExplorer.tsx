@@ -98,6 +98,7 @@ export default function TransitExplorer() {
     {
       routeId: string;
       label: string;
+      headsign?: string | null;
       etaMin: number;
       distM: number;
       vehicleId?: string;
@@ -456,12 +457,20 @@ export default function TransitExplorer() {
                 <ul className="space-y-1">
                   {stopEtas.map((e) => (
                     <li
-                      key={`${e.routeId}:${e.vehicleId ?? e.label}`}
+                      key={`${e.routeId}:${e.headsign ?? ""}:${e.vehicleId ?? e.label}`}
                       data-testid="eta-row"
                       className="flex items-center justify-between gap-2 text-sm"
                     >
-                      <span className="font-medium text-slate-900">
-                        {e.label}
+                      <span className="min-w-0 truncate">
+                        <span className="font-medium text-slate-900">
+                          {e.label}
+                        </span>
+                        {e.headsign && (
+                          <span className="text-slate-500">
+                            {" "}
+                            → {e.headsign}
+                          </span>
+                        )}
                       </span>
                       <span className="text-right">
                         <span className="mr-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-medium text-white">
