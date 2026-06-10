@@ -30,6 +30,9 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 - **Shareable deep links** — the open view is mirrored to the URL
   (`?feed=&stop=` or `?feed=&route=`) and restored on load; a **Share** button
   copies the link. URL syncing uses the History API (no navigation).
+- **Bahasa Malaysia / English** — a one-tap header toggle switches all UI chrome
+  (auto-detected from the browser on first visit, persisted to localStorage). A
+  tiny in-house dictionary (`src/components/LanguageProvider.tsx`), no deps.
 - **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 
 ## How it works (and why)

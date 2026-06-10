@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useLang } from "@/components/LanguageProvider";
 
 /**
  * Interactive first-run onboarding guide.
@@ -16,48 +17,20 @@ interface Props {
   onClose: () => void;
 }
 
-interface Step {
-  icon: React.ReactNode;
-  title: string;
-  body: string;
-}
-
-const STEPS: Step[] = [
-  {
-    icon: <TrainIcon />,
-    title: "Welcome to MY Transit Live",
-    body: "Track Malaysia's buses and trains in real time — see where they are right now and when they'll arrive. Here's a 30-second tour.",
-  },
-  {
-    icon: <SearchIcon />,
-    title: "Search a route or stop",
-    body: "Start typing a route number, line, or stop name in the search box. Tap a route to draw it on the map, or a stop to see its arrivals.",
-  },
-  {
-    icon: <PinIcon />,
-    title: "Tap a stop for live arrivals",
-    body: "Open any stop to view the next scheduled departures plus approximate live ETAs estimated from nearby vehicle positions.",
-  },
-  {
-    icon: <BusIcon />,
-    title: "Follow a vehicle",
-    body: "Moving dots on the map are live vehicles. Tap one to draw its full route, then tap any stop along it for details.",
-  },
-  {
-    icon: <LayersIcon />,
-    title: "Switch the live feed",
-    body: "Use the Live feed selector to choose an operator or line. Feeds marked “schedule only” have timetables but no live positions.",
-  },
-  {
-    icon: <CameraIcon />,
-    title: "Spot vehicles in AR",
-    body: "On your phone, open AR View and point your camera around you to see nearby buses or trains overlaid on the real world.",
-  },
+// Each step pairs an icon with a translation key prefix (`<key>.title`/`.body`).
+const STEP_ICONS: { icon: React.ReactNode; key: string }[] = [
+  { icon: <TrainIcon />, key: "guide.s1" },
+  { icon: <SearchIcon />, key: "guide.s2" },
+  { icon: <PinIcon />, key: "guide.s3" },
+  { icon: <BusIcon />, key: "guide.s4" },
+  { icon: <LayersIcon />, key: "guide.s5" },
+  { icon: <CameraIcon />, key: "guide.s6" },
 ];
 
 export default function UserGuide({ open, onClose }: Props) {
+  const { t } = useLang();
   const [step, setStep] = useState(0);
-  const last = STEPS.length - 1;
+  const last = STEP_ICONS.length - 1;
 
   const next = useCallback(
     () => setStep((s) => Math.min(s + 1, last)),
@@ -79,7 +52,8 @@ export default function UserGuide({ open, onClose }: Props) {
 
   if (!open) return null;
 
-  const cur = STEPS[step];
+  const cur = STEP_ICONS[step];
+  const total = STEP_ICONS.length;
 
   return (
     <div
@@ -91,7 +65,7 @@ export default function UserGuide({ open, onClose }: Props) {
     >
       {/* Backdrop */}
       <button
-        aria-label="Close guide"
+        aria-label={t("guide.closeAria")}
         onClick={onClose}
         className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
       />
@@ -104,7 +78,7 @@ export default function UserGuide({ open, onClose }: Props) {
           className="absolute right-3 top-3 z-10 rounded-full px-2 py-1 text-xs font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           data-testid="guide-skip"
         >
-          {step === last ? "Close" : "Skip"}
+          {step === last ? t("guide.close") : t("guide.skip")}
         </button>
 
         {/* Illustration band */}
@@ -117,24 +91,24 @@ export default function UserGuide({ open, onClose }: Props) {
         {/* Content */}
         <div className="px-6 pb-6 pt-5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">
-            Step {step + 1} of {STEPS.length}
+            {t("guide.stepOf", { n: step + 1, total })}
           </p>
           <h2
             id="guide-title"
             className="mt-1 text-lg font-bold text-slate-900"
           >
-            {cur.title}
+            {t(`${cur.key}.title`)}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            {cur.body}
+            {t(`${cur.key}.body`)}
           </p>
 
           {/* Progress dots */}
           <div className="mt-5 flex items-center justify-center gap-1.5">
-            {STEPS.map((_, i) => (
+            {STEP_ICONS.map((_, i) => (
               <button
                 key={i}
-                aria-label={`Go to step ${i + 1}`}
+                aria-label={t("guide.gotoStep", { n: i + 1 })}
                 aria-current={i === step}
                 onClick={() => setStep(i)}
                 className={`h-1.5 rounded-full transition-all ${
@@ -153,7 +127,7 @@ export default function UserGuide({ open, onClose }: Props) {
               disabled={step === 0}
               className="rounded-md px-3 py-2 text-sm font-medium text-slate-600 enabled:hover:bg-slate-100 disabled:opacity-0"
             >
-              Back
+              {t("guide.back")}
             </button>
             {step === last ? (
               <button
@@ -161,7 +135,7 @@ export default function UserGuide({ open, onClose }: Props) {
                 data-testid="guide-done"
                 className="rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
               >
-                Get started
+                {t("guide.getStarted")}
               </button>
             ) : (
               <button
@@ -169,7 +143,7 @@ export default function UserGuide({ open, onClose }: Props) {
                 data-testid="guide-next"
                 className="rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
               >
-                Next
+                {t("guide.next")}
               </button>
             )}
           </div>

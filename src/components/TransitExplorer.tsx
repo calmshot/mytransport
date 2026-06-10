@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { RouteShape, VehicleInfo } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
+import { useLang } from "@/components/LanguageProvider";
 
 const TransitMap = dynamic(() => import("@/components/TransitMap"), {
   ssr: false,
@@ -223,6 +224,7 @@ function SavedItemRow({
 }
 
 export default function TransitExplorer() {
+  const { t, lang, toggle } = useLang();
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [activeFeed, setActiveFeed] = useState<string>("");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -397,7 +399,7 @@ export default function TransitExplorer() {
   function findNearby() {
     if (!("geolocation" in navigator)) {
       setNearbyState("error");
-      setNearbyError("Location isn't available on this device.");
+      setNearbyError(t("near.noGeo"));
       return;
     }
     setNearbyState("locating");
@@ -416,18 +418,16 @@ export default function TransitExplorer() {
           setNearby(list);
           setNearbyState("ready");
           if (!list.length) {
-            setNearbyError("No stops found within 1.5 km of you.");
+            setNearbyError(t("near.none"));
           }
         } catch {
           setNearbyState("error");
-          setNearbyError("Couldn't load nearby stops. Please try again.");
+          setNearbyError(t("near.error"));
         }
       },
       () => {
         setNearbyState("error");
-        setNearbyError(
-          "Location permission denied. Allow location to see nearby stops.",
-        );
+        setNearbyError(t("near.denied"));
       },
       { enableHighAccuracy: true, maximumAge: 30_000, timeout: 15_000 },
     );
@@ -641,7 +641,7 @@ export default function TransitExplorer() {
       setRouteView({ feedKey: r.feedKey, routeId: r.routeId });
       setRouteFlow(data.flow ?? null);
     } catch {
-      flashRouteMsg("Couldn't load that route. Please try again.");
+      flashRouteMsg(t("route.loadError"));
     } finally {
       setOpeningKey((cur) => (cur === key ? null : cur));
     }
@@ -668,7 +668,7 @@ export default function TransitExplorer() {
     if (!v.routeId || !activeFeed) return;
     setSelectedStop(null);
     setStopInfo(null);
-    setMapLoading("Loading route…");
+    setMapLoading(t("loading.route"));
     try {
       const res = await fetch(
         `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(v.routeId)}`,
@@ -676,7 +676,7 @@ export default function TransitExplorer() {
       if (!res.ok) {
         // Some realtime route_ids (e.g. certain Penang variants) don't exist in
         // the static GTFS, so there's no route to draw — tell the user.
-        flashRouteMsg(`Route "${v.routeId}" isn't in the schedule data yet.`);
+        flashRouteMsg(t("route.notInData", { id: v.routeId }));
         return;
       }
       const data = await res.json();
@@ -685,7 +685,7 @@ export default function TransitExplorer() {
       setRouteView({ feedKey: activeFeed, routeId: v.routeId });
       setRouteFlow(data.flow ?? null);
     } catch {
-      flashRouteMsg("Couldn't load that route. Please try again.");
+      flashRouteMsg(t("route.loadError"));
     } finally {
       setMapLoading(null);
     }
@@ -715,7 +715,7 @@ export default function TransitExplorer() {
       return;
     }
     setPreviewedEtaKey(key);
-    setMapLoading("Loading route…");
+    setMapLoading(t("loading.route"));
     try {
       // A shape pins the exact direction; without one we draw a representative trip.
       const url = shapeId
@@ -723,7 +723,7 @@ export default function TransitExplorer() {
         : `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(routeId)}`;
       const res = await fetch(url);
       if (!res.ok) {
-        flashRouteMsg(`Route "${routeId}" isn't in the schedule data yet.`);
+        flashRouteMsg(t("route.notInData", { id: routeId }));
         return;
       }
       const data = await res.json();
@@ -732,7 +732,7 @@ export default function TransitExplorer() {
       setRouteView({ feedKey: activeFeed, routeId });
       setRouteFlow(data.flow ?? null);
     } catch {
-      flashRouteMsg("Couldn't load that route. Please try again.");
+      flashRouteMsg(t("route.loadError"));
     } finally {
       setMapLoading(null);
     }
@@ -747,7 +747,7 @@ export default function TransitExplorer() {
   }) {
     setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
     if (!activeFeed) return;
-    setMapLoading("Loading stop…");
+    setMapLoading(t("loading.stop"));
     try {
       await loadStopInfo(activeFeed, s.stopId);
     } finally {
@@ -818,8 +818,8 @@ export default function TransitExplorer() {
   const upcoming = useMemo<StopDeparture[]>(() => {
     if (!stopInfo) return [];
     const future = stopInfo.departures.filter((d) => {
-      const t = d.arrival ?? d.departure;
-      return t && t >= stopInfo.now;
+      const tm = d.arrival ?? d.departure;
+      return tm && tm >= stopInfo.now;
     });
     // Collapse duplicate trips that share the same route, direction and time
     // (some feeds list the same departure under several service variants).
@@ -842,12 +842,12 @@ export default function TransitExplorer() {
     return base + Math.max(0, Math.floor((nowMs - stopFetchedAt) / 1000));
   }, [stopInfo, nowMs, stopFetchedAt]);
 
-  function etaLabel(t: string | null): string | null {
-    const a = secOfDay(t);
+  function etaLabel(time: string | null): { text: string; due: boolean } | null {
+    const a = secOfDay(time);
     if (a == null || curSec == null) return null;
     const mins = Math.round((a - curSec) / 60);
-    if (mins <= 0) return "due";
-    if (mins <= 90) return `in ${mins} min`;
+    if (mins <= 0) return { text: t("eta.due"), due: true };
+    if (mins <= 90) return { text: t("eta.inMin", { n: mins }), due: false };
     return null; // far away — show the clock time only
   }
 
@@ -877,26 +877,35 @@ export default function TransitExplorer() {
                 MY Transit Live
               </h1>
               <p className="text-xs text-slate-500">
-                Malaysia public transport · realtime positions & schedules
+                {t("tagline")}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                onClick={toggle}
+                aria-label={t("lang.toggle")}
+                title={t("lang.toggle")}
+                data-testid="lang-toggle"
+                className="flex h-8 items-center rounded-full border border-slate-300 px-2.5 text-xs font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
+              >
+                {lang === "en" ? "BM" : "EN"}
+              </button>
               {(stopInfo || routeView) && (
                 <button
                   onClick={copyShareLink}
-                  aria-label="Copy a shareable link to this view"
-                  title="Copy shareable link"
+                  aria-label={t("share.aria")}
+                  title={t("share.aria")}
                   data-testid="share-link"
                   className="flex h-8 items-center gap-1 rounded-full border border-slate-300 px-2.5 text-xs font-medium text-slate-600 hover:border-blue-500 hover:text-blue-600"
                 >
                   <span aria-hidden="true">{linkCopied ? "✓" : "🔗"}</span>
-                  {linkCopied ? "Copied" : "Share"}
+                  {linkCopied ? t("copied") : t("share")}
                 </button>
               )}
               <button
                 onClick={() => setGuideOpen(true)}
-                aria-label="Open user guide"
-                title="How to use this app"
+                aria-label={t("guide.aria")}
+                title={t("guide.title")}
                 data-testid="open-guide"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
               >
@@ -912,7 +921,7 @@ export default function TransitExplorer() {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search routes or stops…"
+              placeholder={t("search.placeholder")}
               // text-base (16px) on mobile prevents iOS Safari from auto-zooming
               // on focus; shrink back to text-sm on desktop. Extra right padding
               // leaves room for the clear button.
@@ -922,7 +931,7 @@ export default function TransitExplorer() {
               <button
                 type="button"
                 onClick={() => setQ("")}
-                aria-label="Clear search"
+                aria-label={t("search.clear")}
                 data-testid="clear-search"
                 className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
@@ -931,7 +940,7 @@ export default function TransitExplorer() {
             )}
           </div>
           {searching && (
-            <p className="mt-1 text-xs text-slate-400">Searching…</p>
+            <p className="mt-1 text-xs text-slate-400">{t("searching")}</p>
           )}
 
           {/* Stops near me — geolocated. Only offered on the empty home view so
@@ -947,11 +956,11 @@ export default function TransitExplorer() {
               >
                 {nearbyState === "locating" ? (
                   <>
-                    <Spinner /> Finding stops near you…
+                    <Spinner /> {t("near.locating")}
                   </>
                 ) : (
                   <>
-                    <span aria-hidden="true">📍</span> Stops near me
+                    <span aria-hidden="true">📍</span> {t("near.button")}
                   </>
                 )}
               </button>
@@ -968,7 +977,7 @@ export default function TransitExplorer() {
               {nearbyState === "ready" && nearby.length > 0 && (
                 <div className="mt-2">
                   <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
-                    Nearby stops
+                    {t("near.heading")}
                   </p>
                   <ul className="space-y-1" data-testid="nearby">
                     {nearby.map((s) => {
@@ -1021,7 +1030,7 @@ export default function TransitExplorer() {
           {routeResults.length > 0 && (
             <div className="mt-2">
               <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
-                Routes
+                {t("routes")}
               </p>
               <ul className="space-y-1">
                 {routeResults.map((r) => {
@@ -1047,7 +1056,7 @@ export default function TransitExplorer() {
                           </span>{" "}
                           <span className="text-slate-500">{r.longName}</span>
                           <span className="block text-[11px] text-slate-400">
-                            {loading ? "Loading route…" : r.feedName}
+                            {loading ? t("loading.route") : r.feedName}
                           </span>
                         </span>
                         {loading && <Spinner />}
@@ -1067,7 +1076,7 @@ export default function TransitExplorer() {
           {stopResults.length > 0 && (
             <div className="mt-3">
               <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
-                Stops
+                {t("stops")}
               </p>
               <ul className="space-y-1">
                 {stopResults.map((s) => {
@@ -1092,7 +1101,7 @@ export default function TransitExplorer() {
                             {s.name ?? s.stopId}
                           </span>
                           <span className="block text-[11px] text-slate-400">
-                            {loading ? "Loading arrivals…" : s.feedName}
+                            {loading ? t("loading.arrivals") : s.feedName}
                           </span>
                         </span>
                         {loading && <Spinner />}
@@ -1116,7 +1125,7 @@ export default function TransitExplorer() {
               {favs.length > 0 && (
                 <div>
                   <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
-                    Favourites
+                    {t("favourites")}
                   </p>
                   <ul className="space-y-1" data-testid="favourites">
                     {favs.map((it) => {
@@ -1146,14 +1155,14 @@ export default function TransitExplorer() {
                 <div>
                   <div className="mb-1 flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase text-slate-400">
-                      Recent
+                      {t("recent")}
                     </p>
                     <button
                       onClick={clearRecents}
                       data-testid="clear-recents"
                       className="text-[11px] text-slate-400 hover:text-slate-700"
                     >
-                      Clear
+                      {t("clear")}
                     </button>
                   </div>
                   <ul className="space-y-1" data-testid="recents">
@@ -1181,9 +1190,7 @@ export default function TransitExplorer() {
               ) : (
                 favs.length === 0 && (
                   <p className="text-xs leading-relaxed text-slate-400">
-                    Search for a route or stop above, or tap a moving vehicle on
-                    the map to see where it&apos;s heading. Star anything to pin
-                    it here.
+                    {t("empty.hint")}
                   </p>
                 )
               )}
@@ -1200,7 +1207,7 @@ export default function TransitExplorer() {
                   {stopInfo.stop.name ?? stopInfo.stop.stopId}
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  {stopInfo.feedName} · next arrivals
+                  {stopInfo.feedName} · {t("stop.nextArrivals")}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -1228,7 +1235,7 @@ export default function TransitExplorer() {
                     setStopInfo(null);
                     setSelectedStop(null);
                   }}
-                  aria-label="Clear stop"
+                  aria-label={t("stop.clear")}
                   className="text-xs text-slate-400 hover:text-slate-700"
                 >
                   ✕
@@ -1248,7 +1255,7 @@ export default function TransitExplorer() {
                   rel="noopener noreferrer"
                   className="text-blue-600 hover:underline"
                 >
-                  Open in Maps
+                  {t("stop.openMaps")}
                 </a>
               </p>
             )}
@@ -1256,7 +1263,7 @@ export default function TransitExplorer() {
             {stopEtas.length > 0 && (
               <div className="mt-2 rounded bg-emerald-50 p-2">
                 <p className="mb-1 text-[11px] font-semibold uppercase text-emerald-700">
-                  Live · approaching — tap to preview route
+                  {t("eta.heading")}
                 </p>
                 <ul className="space-y-1">
                   {stopEtas.map((e) => {
@@ -1289,7 +1296,7 @@ export default function TransitExplorer() {
                                 </span>
                               )}
                               <span className="block text-[10px] text-emerald-700/80">
-                                {active ? "Showing route — tap to hide" : "View route"}
+                                {active ? t("eta.showing") : t("eta.view")}
                               </span>
                             </span>
                           </span>
@@ -1301,7 +1308,7 @@ export default function TransitExplorer() {
                               {e.distM < 1000
                                 ? `${e.distM} m`
                                 : `${(e.distM / 1000).toFixed(1)} km`}
-                              {e.method === "line" ? " direct" : ""}
+                              {e.method === "line" ? ` ${t("eta.direct")}` : ""}
                             </span>
                           </span>
                         </button>
@@ -1311,24 +1318,24 @@ export default function TransitExplorer() {
                 </ul>
                 <p className="mt-1 text-[10px] text-emerald-700/70">
                   {stopEtas.some((e) => e.method === "line")
-                    ? "Estimated from live positions along the route (some direct where no route shape) — rough."
-                    : "Estimated from live positions along the route — rough."}
+                    ? t("eta.note.mixed")
+                    : t("eta.note.route")}
                 </p>
               </div>
             )}
 
             {upcoming.length === 0 ? (
               <p className="mt-2 text-xs text-slate-400">
-                No scheduled arrivals found for this stop.
+                {t("stop.noArrivals")}
               </p>
             ) : (
               <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
                 {upcoming.map((d) => {
-                  const t = d.arrival ?? d.departure;
-                  const eta = etaLabel(t);
+                  const tm = d.arrival ?? d.departure;
+                  const eta = etaLabel(tm);
                   return (
                     <li
-                      key={`${d.tripId}:${t}`}
+                      key={`${d.tripId}:${tm}`}
                       data-testid="departure-row"
                       className="flex items-center justify-between gap-2 text-sm"
                     >
@@ -1344,16 +1351,16 @@ export default function TransitExplorer() {
                         {eta && (
                           <span
                             className={`mr-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${
-                              eta === "due"
+                              eta.due
                                 ? "bg-red-100 text-red-700"
                                 : "bg-green-100 text-green-700"
                             }`}
                           >
-                            {eta}
+                            {eta.text}
                           </span>
                         )}
                         <span className="tabular-nums text-slate-500">
-                          {fmtTime(t)}
+                          {fmtTime(tm)}
                         </span>
                       </span>
                     </li>
@@ -1362,10 +1369,9 @@ export default function TransitExplorer() {
               </ul>
             )}
             <p className="mt-2 text-[10px] text-slate-400">
-              Next arrivals ·{" "}
               {stopInfo.serviceFiltered
-                ? "today's scheduled service (not live GPS); holidays not applied."
-                : "scheduled (not live GPS); may include other service days."}
+                ? t("stop.arrivalsNote.filtered")
+                : t("stop.arrivalsNote.unfiltered")}
             </p>
           </div>
         )}
@@ -1373,7 +1379,7 @@ export default function TransitExplorer() {
         {/* Feed selector */}
         <div>
           <label className="mb-1 block text-xs font-semibold uppercase text-slate-400">
-            Live feed
+            {t("liveFeed")}
           </label>
           <select
             value={activeFeed}
@@ -1387,7 +1393,7 @@ export default function TransitExplorer() {
                 {list.map((f) => (
                   <option key={f.feedKey} value={f.feedKey}>
                     {f.name}
-                    {f.hasRealtime ? "" : " (schedule only)"}
+                    {f.hasRealtime ? "" : t("feed.scheduleOnly")}
                   </option>
                 ))}
               </optgroup>
@@ -1397,18 +1403,26 @@ export default function TransitExplorer() {
           <div className="mt-2 text-xs text-slate-500">
             {activeFeedDef?.hasRealtime ? (
               <>
-                {vehicles.length} vehicle{vehicles.length === 1 ? "" : "s"} live
+                {vehicles.length === 1
+                  ? t("feed.vehiclesOne")
+                  : t("feed.vehiclesMany", { n: vehicles.length })}
                 {dataAgeMs != null && (
-                  <> · updated {Math.max(0, Math.round(dataAgeMs / 1000))}s ago</>
+                  <>
+                    {" "}
+                    ·{" "}
+                    {t("feed.updatedAgo", {
+                      n: Math.max(0, Math.round(dataAgeMs / 1000)),
+                    })}
+                  </>
                 )}
                 {stale && dataAgeMs != null && dataAgeMs > 60_000 && (
                   <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
-                    cached
+                    {t("feed.cached")}
                   </span>
                 )}
               </>
             ) : (
-              <span>No realtime feed for this service (schedule only).</span>
+              <span>{t("feed.noRealtime")}</span>
             )}
           </div>
 
@@ -1417,14 +1431,13 @@ export default function TransitExplorer() {
               onClick={() => setArOpen(true)}
               className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
             >
-              AR View (camera)
+              {t("arView")}
             </button>
           )}
         </div>
 
         <p className="mt-auto text-[11px] leading-relaxed text-slate-400">
-          Data: data.gov.my Open API (GTFS / GTFS-R). Positions update ~30s and
-          are rate-limited, so live data may be briefly cached.
+          {t("attribution")}
         </p>
       </aside>
 
@@ -1445,8 +1458,8 @@ export default function TransitExplorer() {
             guide reachable. Hidden on desktop where the header "?" is visible. */}
         <button
           onClick={() => setGuideOpen(true)}
-          aria-label="Open user guide"
-          title="How to use this app"
+          aria-label={t("guide.aria")}
+          title={t("guide.title")}
           data-testid="open-guide-map"
           className="absolute left-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-base font-bold text-blue-600 shadow-md ring-1 ring-black/10 hover:bg-blue-50 md:hidden"
         >
@@ -1476,7 +1489,7 @@ export default function TransitExplorer() {
           (routeFlow.level !== "unknown" || routeFlow.sample > 0) && (
             <div
               data-testid="route-flow"
-              title="Approximate, from live vehicle speeds on this route"
+              title={t("flow.title")}
               className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700 shadow-lg ring-1 ring-black/10"
             >
               <span
@@ -1491,13 +1504,13 @@ export default function TransitExplorer() {
                 }`}
               />
               <span>
-                Traffic:{" "}
+                {t("flow.label")}{" "}
                 {routeFlow.level === "smooth"
-                  ? "Smooth"
+                  ? t("flow.smooth")
                   : routeFlow.level === "moderate"
-                    ? "Moderate"
+                    ? t("flow.moderate")
                     : routeFlow.level === "heavy"
-                      ? "Heavy"
+                      ? t("flow.heavy")
                       : "—"}
                 {routeFlow.avgKmh != null && (
                   <span className="text-slate-400">
