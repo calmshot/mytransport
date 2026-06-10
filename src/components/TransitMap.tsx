@@ -257,16 +257,43 @@ export default function TransitMap({
         type: "circle",
         source: "route-stops",
         paint: {
-          "circle-radius": 4,
+          // Grow the visible dot a little as you zoom in.
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            10, 4,
+            14, 6,
+            16, 8,
+          ],
           "circle-color": "#ffffff",
           "circle-stroke-color": "#2563eb",
           "circle-stroke-width": 2,
         },
       });
+      // Invisible, larger circle on top to give a finger-friendly tap target
+      // without enlarging the visible dot.
+      map.addLayer({
+        id: "route-stops-hit",
+        type: "circle",
+        source: "route-stops",
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            10, 12,
+            16, 20,
+          ],
+          "circle-color": "#000000",
+          "circle-opacity": 0,
+        },
+      });
 
       // Make route stops interactive: popup with name + coordinates, and notify
-      // the parent so it can show full stop details.
-      map.on("click", "route-stops", (e) => {
+      // the parent so it can show full stop details. Bound to the larger hit
+      // layer so small dots are still easy to tap on touch screens.
+      map.on("click", "route-stops-hit", (e) => {
         const f = e.features?.[0];
         if (!f || f.geometry.type !== "Point") return;
         const props = f.properties as { stopId: string; name: string | null };
@@ -286,10 +313,10 @@ export default function TransitMap({
           lon,
         });
       });
-      map.on("mouseenter", "route-stops", () => {
+      map.on("mouseenter", "route-stops-hit", () => {
         map.getCanvas().style.cursor = "pointer";
       });
-      map.on("mouseleave", "route-stops", () => {
+      map.on("mouseleave", "route-stops-hit", () => {
         map.getCanvas().style.cursor = "";
       });
 
