@@ -49,6 +49,8 @@ test.describe("Realtime vehicles", () => {
     // KTMB first vehicle label + route from fixtures.
     await expect(page.locator(".maplibregl-popup")).toContainText("Train 1");
     await expect(page.locator(".maplibregl-popup")).toContainText("KTM1");
+    // Speed is surfaced (fixture speed = 12 km/h).
+    await expect(page.locator(".maplibregl-popup")).toContainText("12 km/h");
   });
 
   test("vehicle popup shows the next stop ahead", async ({ page }) => {

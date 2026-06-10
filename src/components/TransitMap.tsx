@@ -54,35 +54,55 @@ function escapeHtml(s: string): string {
 /** Build the vehicle popup markup, optionally with a next-stop line/state. */
 function vehiclePopupHtml(
   v: Vehicle,
+  vehicleType: "rail" | "bus",
   next?:
     | { state: "loading" }
     | { state: "error" }
     | { state: "done"; stop: VehicleNextStop | null },
 ): string {
-  const head = `${escapeHtml(v.label ?? v.id)}${
+  const head = `<strong>${escapeHtml(v.label ?? v.id)}</strong>${
     v.routeId ? ` · route ${escapeHtml(v.routeId)}` : ""
   }`;
-  let line = "";
+  const lines: string[] = [];
+
+  // Train type from the unit-code prefix (e.g. EMU39 -> EMU, DMU13 -> DMU).
+  const typeCode =
+    vehicleType === "rail" ? (v.label ?? "").match(/^[A-Za-z]+/)?.[0] : null;
+  if (typeCode) {
+    lines.push(`<span style="color:#64748b">Type:</span> ${escapeHtml(typeCode)}`);
+  }
+
+  // Speed (the feeds report km/h).
+  if (v.speed != null) {
+    lines.push(
+      `<span style="color:#64748b">Speed:</span> ${
+        v.speed > 0 ? `${Math.round(v.speed)} km/h` : "stopped"
+      }`,
+    );
+  }
+
   if (next?.state === "loading") {
-    line = `<span style="color:#64748b">Finding next stop…</span>`;
+    lines.push(`<span style="color:#64748b">Finding next stop…</span>`);
   } else if (next?.state === "error") {
-    line = `<span style="color:#64748b">Next stop unavailable</span>`;
+    lines.push(`<span style="color:#64748b">Next stop unavailable</span>`);
   } else if (next?.state === "done") {
     if (next.stop) {
       const eta =
         next.stop.etaMin != null
           ? ` <span style="color:#64748b">· ~${next.stop.etaMin} min</span>`
           : "";
-      line =
+      lines.push(
         `<span style="color:#64748b">Next stop:</span> ` +
-        `<strong>${escapeHtml(next.stop.name ?? next.stop.stopId)}</strong>${eta}`;
+          `<strong>${escapeHtml(next.stop.name ?? next.stop.stopId)}</strong>${eta}`,
+      );
     } else {
-      line = `<span style="color:#64748b">No upcoming stop on this route</span>`;
+      lines.push(`<span style="color:#64748b">Next stop unavailable</span>`);
     }
   }
-  return `<div style="font-size:13px;line-height:1.4">${head}${
-    line ? `<br/>${line}` : ""
-  }</div>`;
+
+  return `<div style="font-size:13px;line-height:1.4">${head}${lines
+    .map((l) => `<br/>${l}`)
+    .join("")}</div>`;
 }
 
 // Free, no-API-key vector style.
@@ -354,26 +374,41 @@ export default function TransitMap({
           const fetchNext = onVehicleNextStopRef.current;
           if (!popup) return;
           if (!fetchNext) {
-            popup.setHTML(vehiclePopupHtml(current));
+            popup.setHTML(vehiclePopupHtml(current, vehicleTypeRef.current));
             return;
           }
-          popup.setHTML(vehiclePopupHtml(current, { state: "loading" }));
+          popup.setHTML(
+            vehiclePopupHtml(current, vehicleTypeRef.current, {
+              state: "loading",
+            }),
+          );
           const token = (nextStopReqRef.current.get(v.id) ?? 0) + 1;
           nextStopReqRef.current.set(v.id, token);
           fetchNext(current)
             .then((stop) => {
               if (nextStopReqRef.current.get(v.id) !== token) return;
-              popup.setHTML(vehiclePopupHtml(current, { state: "done", stop }));
+              popup.setHTML(
+                vehiclePopupHtml(current, vehicleTypeRef.current, {
+                  state: "done",
+                  stop,
+                }),
+              );
             })
             .catch(() => {
               if (nextStopReqRef.current.get(v.id) !== token) return;
-              popup.setHTML(vehiclePopupHtml(current, { state: "error" }));
+              popup.setHTML(
+                vehiclePopupHtml(current, vehicleTypeRef.current, {
+                  state: "error",
+                }),
+              );
             });
         });
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([v.lon, v.lat])
           .setPopup(
-            new maplibregl.Popup({ offset: 12 }).setHTML(vehiclePopupHtml(v)),
+            new maplibregl.Popup({ offset: 12 }).setHTML(
+              vehiclePopupHtml(v, vt),
+            ),
           )
           .addTo(map);
         markers.set(v.id, marker);
