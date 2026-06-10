@@ -17,6 +17,7 @@ const UserGuide = dynamic(() => import("@/components/UserGuide"), {
 });
 
 const GUIDE_SEEN_KEY = "mytransit.guideSeen.v1";
+const RECENTS_KEY = "mytransit.recents.v1";
 
 interface Feed {
   feedKey: string;
@@ -41,6 +42,17 @@ interface StopResult {
   lat: number | null;
   lon: number | null;
   feedName: string;
+}
+
+/** A recently opened (or favourited) route/stop, persisted to localStorage. */
+type SavedItem =
+  | { kind: "route"; item: RouteResult }
+  | { kind: "stop"; item: StopResult };
+
+function savedKey(i: SavedItem): string {
+  return i.kind === "route"
+    ? `route:${i.item.feedKey}:${i.item.routeId}`
+    : `stop:${i.item.feedKey}:${i.item.stopId}`;
 }
 
 interface StopDeparture {
@@ -173,6 +185,8 @@ export default function TransitExplorer() {
   >([]);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  // Recently opened routes/stops (one-tap to reopen), persisted locally.
+  const [recents, setRecents] = useState<SavedItem[]>([]);
   // Key of the search result currently being opened ("route:feed:id" or
   // "stop:feed:id"), so we can show a spinner on the clicked row.
   const [openingKey, setOpeningKey] = useState<string | null>(null);
@@ -211,6 +225,48 @@ export default function TransitExplorer() {
     setGuideOpen(false);
     try {
       localStorage.setItem(GUIDE_SEEN_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Load recents once on mount (deferred so we don't setState in the effect body
+  // and to avoid an SSR/client hydration mismatch).
+  useEffect(() => {
+    let raf = 0;
+    try {
+      const raw = localStorage.getItem(RECENTS_KEY);
+      const parsed = raw ? (JSON.parse(raw) as SavedItem[]) : null;
+      if (Array.isArray(parsed) && parsed.length) {
+        raf = requestAnimationFrame(() => setRecents(parsed));
+      }
+    } catch {
+      /* ignore malformed/unavailable storage */
+    }
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  function recordRecent(entry: SavedItem) {
+    setRecents((cur) => {
+      const next = [
+        entry,
+        ...cur.filter((i) => savedKey(i) !== savedKey(entry)),
+      ].slice(0, 6);
+      try {
+        localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
+  function clearRecents() {
+    setRecents([]);
+    try {
+      localStorage.removeItem(RECENTS_KEY);
     } catch {
       /* ignore */
     }
@@ -334,6 +390,7 @@ export default function TransitExplorer() {
   async function openRoute(r: RouteResult) {
     const key = `route:${r.feedKey}:${r.routeId}`;
     setOpeningKey(key);
+    recordRecent({ kind: "route", item: r });
     selectFeed(r.feedKey);
     setSelectedStop(null);
     setStopInfo(null);
@@ -354,6 +411,7 @@ export default function TransitExplorer() {
   async function openStop(s: StopResult) {
     const key = `stop:${s.feedKey}:${s.stopId}`;
     setOpeningKey(key);
+    recordRecent({ kind: "stop", item: s });
     selectFeed(s.feedKey);
     if (s.lat != null && s.lon != null) {
       setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
@@ -678,6 +736,75 @@ export default function TransitExplorer() {
                   );
                 })}
               </ul>
+            </div>
+          )}
+
+          {/* Empty state: recents (one tap to reopen) or a friendly hint. */}
+          {q.trim().length < 2 && !searching && (
+            <div className="mt-2">
+              {recents.length > 0 ? (
+                <>
+                  <div className="mb-1 flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase text-slate-400">
+                      Recent
+                    </p>
+                    <button
+                      onClick={clearRecents}
+                      data-testid="clear-recents"
+                      className="text-[11px] text-slate-400 hover:text-slate-700"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <ul className="space-y-1" data-testid="recents">
+                    {recents.map((it) => {
+                      const k = savedKey(it);
+                      const loading = openingKey === k;
+                      const title =
+                        it.kind === "route"
+                          ? (it.item.shortName ??
+                            it.item.longName ??
+                            it.item.routeId)
+                          : (it.item.name ?? it.item.stopId);
+                      return (
+                        <li key={k}>
+                          <button
+                            onClick={() =>
+                              it.kind === "route"
+                                ? openRoute(it.item)
+                                : openStop(it.item)
+                            }
+                            disabled={!!openingKey}
+                            data-testid="recent-item"
+                            className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                              openingKey && !loading ? "opacity-40" : ""
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="shrink-0 text-slate-400"
+                            >
+                              {it.kind === "route" ? "↳" : "◉"}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate">
+                              <span className="text-slate-900">{title}</span>
+                              <span className="block text-[11px] text-slate-400">
+                                {it.item.feedName}
+                              </span>
+                            </span>
+                            {loading && <Spinner />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : (
+                <p className="text-xs leading-relaxed text-slate-400">
+                  Search for a route or stop above, or tap a moving vehicle on
+                  the map to see where it&apos;s heading.
+                </p>
+              )}
             </div>
           )}
         </div>

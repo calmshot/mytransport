@@ -248,6 +248,34 @@ test.describe("Search", () => {
     await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
   });
 
+  test("shows a hint and remembers recently opened items", async ({ page }) => {
+    // Empty state shows a hint before anything has been opened.
+    await expect(
+      page.getByText(/tap a moving vehicle on the map/i),
+    ).toBeVisible();
+
+    // Open a stop, then clear the query -> it appears under "Recent".
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+    await page.getByTestId("clear-search").click();
+
+    const recents = page.getByTestId("recents");
+    await expect(recents).toBeVisible();
+    await expect(recents.getByTestId("recent-item").first()).toContainText(
+      "KL SENTRAL",
+    );
+
+    // Tapping a recent reopens it.
+    await recents.getByTestId("recent-item").first().click();
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+  });
+
   test("the clear button empties the search box and results", async ({
     page,
   }) => {
