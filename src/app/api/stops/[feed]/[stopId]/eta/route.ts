@@ -90,6 +90,53 @@ function snap(pts: Pt[], cum: number[], lat: number, lon: number) {
   return best;
 }
 
+/** Like snap, but returns the along-distance at EVERY point where the polyline
+ *  passes within `maxPerp` of the target, plus the overall nearest perp. This
+ *  matters for loop/terminal routes where a stop sits on the shape more than
+ *  once (e.g. an MRT feeder that starts and ends at the same station): a vehicle
+ *  mid-loop is "past" the first occurrence but still approaching the next one. */
+function snapOccurrences(
+  pts: Pt[],
+  cum: number[],
+  lat: number,
+  lon: number,
+  maxPerp: number,
+): { alongs: number[]; minPerp: number } {
+  let minPerp = Infinity;
+  const alongs: number[] = [];
+  let prevUnder = false;
+  let bestInRun = { perp: Infinity, along: 0 };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const mLat = 111_320;
+    const mLon = 111_320 * Math.cos(toRad(a.lat));
+    const bx = (b.lon - a.lon) * mLon;
+    const by = (b.lat - a.lat) * mLat;
+    const px = (lon - a.lon) * mLon;
+    const py = (lat - a.lat) * mLat;
+    const len2 = bx * bx + by * by;
+    let t = len2 > 0 ? (px * bx + py * by) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const perp = Math.hypot(px - t * bx, py - t * by);
+    if (perp < minPerp) minPerp = perp;
+    const under = perp <= maxPerp;
+    if (under) {
+      // Track the closest point within this contiguous "near" run, so one
+      // occurrence yields one along value instead of many adjacent ones.
+      if (perp < bestInRun.perp) {
+        bestInRun = { perp, along: cum[i] + t * Math.sqrt(len2) };
+      }
+    } else if (prevUnder) {
+      alongs.push(bestInRun.along);
+      bestInRun = { perp: Infinity, along: 0 };
+    }
+    prevUnder = under;
+  }
+  if (prevUnder) alongs.push(bestInRun.along);
+  return { alongs, minPerp };
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ feed: string; stopId: string }> },
@@ -171,16 +218,23 @@ export async function GET(
     }
   }
 
-  // Precompute (cumulative, stop-snap) per shape.
+  // Precompute (cumulative, stop occurrences) per shape. A stop may sit on the
+  // shape at more than one point (loop/terminal routes), so keep every
+  // occurrence's along-distance.
   const shapeMeta = new Map<
     string,
-    { pts: Pt[]; cum: number[]; stopAlong: number; stopPerp: number }
+    { pts: Pt[]; cum: number[]; stopAlongs: number[]; stopPerp: number }
   >();
   for (const [sid, pts] of shapePts) {
     if (pts.length < 2) continue;
     const cum = cumulative(pts);
-    const s = snap(pts, cum, stopLat, stopLon);
-    shapeMeta.set(sid, { pts, cum, stopAlong: s.along, stopPerp: s.perp });
+    const s = snapOccurrences(pts, cum, stopLat, stopLon, STOP_MAX_PERP_M);
+    shapeMeta.set(sid, {
+      pts,
+      cum,
+      stopAlongs: s.alongs,
+      stopPerp: s.minPerp,
+    });
   }
 
   // For shapes with no trip_headsign (e.g. Rapid Bus KL), derive a direction
@@ -255,12 +309,18 @@ export async function GET(
       null;
     for (const sid of candidateShapes) {
       const meta = shapeMeta.get(sid);
-      if (!meta || meta.stopPerp > STOP_MAX_PERP_M) continue;
+      if (!meta || meta.stopPerp > STOP_MAX_PERP_M || !meta.stopAlongs.length)
+        continue;
       const vs = snap(meta.pts, meta.cum, v.lat, v.lon);
       if (vs.perp > VEH_MAX_PERP_M) continue;
-      if (vs.along > meta.stopAlong + PAST_TOLERANCE_M) continue; // already passed
-      const remaining = Math.max(0, meta.stopAlong - vs.along);
-      if (remaining > MAX_ALONG_M) continue;
+      // Distance to the NEXT stop occurrence ahead of the vehicle (handles
+      // loop/terminal routes where the stop appears more than once).
+      let remaining = Infinity;
+      for (const sa of meta.stopAlongs) {
+        if (vs.along > sa + PAST_TOLERANCE_M) continue; // already past this one
+        remaining = Math.min(remaining, Math.max(0, sa - vs.along));
+      }
+      if (!Number.isFinite(remaining) || remaining > MAX_ALONG_M) continue;
       if (!bestAlong || vs.perp < bestAlong.perp) {
         bestAlong = { remaining, perp: vs.perp, shapeId: sid };
       }
