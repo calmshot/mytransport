@@ -450,7 +450,9 @@ export default function TransitExplorer() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search routes or stops…"
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+            // text-base (16px) on mobile prevents iOS Safari from auto-zooming
+            // on focus; shrink back to text-sm on desktop.
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-base outline-none focus:border-blue-500 md:text-sm"
           />
           {searching && (
             <p className="mt-1 text-xs text-slate-400">Searching…</p>
@@ -678,7 +680,7 @@ export default function TransitExplorer() {
             onChange={(e) => {
               selectFeed(e.target.value, true);
             }}
-            className="w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+            className="w-full rounded-md border border-slate-300 px-2 py-2 text-base md:text-sm"
           >
             {operators.map(([op, list]) => (
               <optgroup key={op} label={op}>
