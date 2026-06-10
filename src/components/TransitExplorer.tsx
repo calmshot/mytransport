@@ -167,6 +167,8 @@ export default function TransitExplorer() {
       distM: number;
       vehicleId?: string;
       shapeId?: string | null;
+      /** "route" = measured along the route shape; "line" = straight-line fallback. */
+      method?: "route" | "line";
     }[]
   >([]);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
@@ -755,6 +757,7 @@ export default function TransitExplorer() {
                               {e.distM < 1000
                                 ? `${e.distM} m`
                                 : `${(e.distM / 1000).toFixed(1)} km`}
+                              {e.method === "line" ? " direct" : ""}
                             </span>
                           </span>
                         </button>
@@ -763,7 +766,9 @@ export default function TransitExplorer() {
                   })}
                 </ul>
                 <p className="mt-1 text-[10px] text-emerald-700/70">
-                  Estimated from live vehicle positions (straight-line) — rough.
+                  {stopEtas.some((e) => e.method === "line")
+                    ? "Estimated from live positions along the route (some direct where no route shape) — rough."
+                    : "Estimated from live positions along the route — rough."}
                 </p>
               </div>
             )}
