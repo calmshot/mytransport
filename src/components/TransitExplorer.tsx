@@ -21,6 +21,7 @@ const UserGuide = dynamic(() => import("@/components/UserGuide"), {
 const GUIDE_SEEN_KEY = "mytransit.guideSeen.v1";
 const RECENTS_KEY = "mytransit.recents.v1";
 const FAVS_KEY = "mytransit.favs.v1";
+const COLLAPSE_KEY = "mytransit.collapsed.v1";
 
 interface Feed {
   feedKey: string;
@@ -229,6 +230,40 @@ function SavedItemRow({
   );
 }
 
+/** A collapsible section header (chevron + uppercase title), with an optional
+ *  trailing action (e.g. the Recent "Clear" button). */
+function SectionHeader({
+  title,
+  collapsed,
+  onToggle,
+  testid,
+  action,
+}: {
+  title: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  testid: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-1 flex items-center justify-between gap-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        data-testid={testid}
+        className="flex items-center gap-1 text-xs font-semibold uppercase text-slate-400 hover:text-slate-600"
+      >
+        <span aria-hidden="true" className="text-[9px] leading-none">
+          {collapsed ? "▸" : "▾"}
+        </span>
+        {title}
+      </button>
+      {action}
+    </div>
+  );
+}
+
 export default function TransitExplorer() {
   const { t, lang, toggle } = useLang();
   const [feeds, setFeeds] = useState<Feed[]>([]);
@@ -287,6 +322,8 @@ export default function TransitExplorer() {
   const [recents, setRecents] = useState<SavedItem[]>([]);
   // Starred routes/stops, persisted locally.
   const [favs, setFavs] = useState<SavedItem[]>([]);
+  // Which home sections are collapsed (persisted). Keys: "nearby"|"fav"|"recent".
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   // Key of the search result currently being opened ("route:feed:id" or
   // "stop:feed:id"), so we can show a spinner on the clicked row.
   const [openingKey, setOpeningKey] = useState<string | null>(null);
@@ -332,23 +369,30 @@ export default function TransitExplorer() {
     }
   }
 
-  // Load recents + favourites once on mount (deferred so we don't setState in
-  // the effect body and to avoid an SSR/client hydration mismatch).
+  // Load recents + favourites + collapse prefs once on mount (deferred so we
+  // don't setState in the effect body and to avoid an SSR/client mismatch).
   useEffect(() => {
     let raf = 0;
     try {
       const recentsRaw = localStorage.getItem(RECENTS_KEY);
       const favsRaw = localStorage.getItem(FAVS_KEY);
+      const collapseRaw = localStorage.getItem(COLLAPSE_KEY);
       const recentsParsed = recentsRaw
         ? (JSON.parse(recentsRaw) as SavedItem[])
         : null;
       const favsParsed = favsRaw ? (JSON.parse(favsRaw) as SavedItem[]) : null;
+      const collapseParsed = collapseRaw
+        ? (JSON.parse(collapseRaw) as Record<string, boolean>)
+        : null;
       const hasRecents = Array.isArray(recentsParsed) && recentsParsed.length;
       const hasFavs = Array.isArray(favsParsed) && favsParsed.length;
-      if (hasRecents || hasFavs) {
+      const hasCollapse =
+        collapseParsed && typeof collapseParsed === "object";
+      if (hasRecents || hasFavs || hasCollapse) {
         raf = requestAnimationFrame(() => {
           if (hasRecents) setRecents(recentsParsed!);
           if (hasFavs) setFavs(favsParsed!);
+          if (hasCollapse) setCollapsed(collapseParsed!);
         });
       }
     } catch {
@@ -358,6 +402,18 @@ export default function TransitExplorer() {
       if (raf) cancelAnimationFrame(raf);
     };
   }, []);
+
+  function toggleCollapsed(key: string) {
+    setCollapsed((cur) => {
+      const next = { ...cur, [key]: !cur[key] };
+      try {
+        localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   function recordRecent(entry: SavedItem) {
     setRecents((cur) => {
@@ -982,9 +1038,13 @@ export default function TransitExplorer() {
 
               {nearbyState === "ready" && nearby.length > 0 && (
                 <div className="mt-2">
-                  <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
-                    {t("near.heading")}
-                  </p>
+                  <SectionHeader
+                    title={t("near.heading")}
+                    collapsed={!!collapsed.nearby}
+                    onToggle={() => toggleCollapsed("nearby")}
+                    testid="nearby-header"
+                  />
+                  {!collapsed.nearby && (
                   <ul className="space-y-1" data-testid="nearby">
                     {nearby.map((s) => {
                       const key = `stop:${s.feedKey}:${s.stopId}`;
@@ -1028,6 +1088,7 @@ export default function TransitExplorer() {
                       );
                     })}
                   </ul>
+                  )}
                 </div>
               )}
             </div>
@@ -1130,9 +1191,13 @@ export default function TransitExplorer() {
             <div className="mt-2 space-y-3">
               {favs.length > 0 && (
                 <div>
-                  <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
-                    {t("favourites")}
-                  </p>
+                  <SectionHeader
+                    title={t("favourites")}
+                    collapsed={!!collapsed.fav}
+                    onToggle={() => toggleCollapsed("fav")}
+                    testid="favourites-header"
+                  />
+                  {!collapsed.fav && (
                   <ul className="space-y-1" data-testid="favourites">
                     {favs.map((it) => {
                       const k = savedKey(it);
@@ -1154,23 +1219,28 @@ export default function TransitExplorer() {
                       );
                     })}
                   </ul>
+                  )}
                 </div>
               )}
 
               {recents.length > 0 ? (
                 <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase text-slate-400">
-                      {t("recent")}
-                    </p>
-                    <button
-                      onClick={clearRecents}
-                      data-testid="clear-recents"
-                      className="text-[11px] text-slate-400 hover:text-slate-700"
-                    >
-                      {t("clear")}
-                    </button>
-                  </div>
+                  <SectionHeader
+                    title={t("recent")}
+                    collapsed={!!collapsed.recent}
+                    onToggle={() => toggleCollapsed("recent")}
+                    testid="recent-header"
+                    action={
+                      <button
+                        onClick={clearRecents}
+                        data-testid="clear-recents"
+                        className="text-[11px] text-slate-400 hover:text-slate-700"
+                      >
+                        {t("clear")}
+                      </button>
+                    }
+                  />
+                  {!collapsed.recent && (
                   <ul className="space-y-1" data-testid="recents">
                     {recents.map((it) => {
                       const k = savedKey(it);
@@ -1192,6 +1262,7 @@ export default function TransitExplorer() {
                       );
                     })}
                   </ul>
+                  )}
                 </div>
               ) : (
                 favs.length === 0 && (

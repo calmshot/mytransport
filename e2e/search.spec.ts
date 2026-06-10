@@ -303,6 +303,34 @@ test.describe("Search", () => {
     ).toBeVisible();
   });
 
+  test("collapses the Recent section and remembers it across reloads", async ({
+    page,
+  }) => {
+    // Seed a recent, then return to the empty home view.
+    await page.getByPlaceholder("Search routes or stops…").fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+    await page.getByTestId("clear-search").click();
+    await expect(page.getByTestId("recents")).toBeVisible();
+
+    // Collapsing the header hides the list (so it stops pushing content down).
+    await page.getByTestId("recent-header").click();
+    await expect(page.getByTestId("recents")).toHaveCount(0);
+    // The header itself stays so it can be expanded again.
+    await expect(page.getByTestId("recent-header")).toBeVisible();
+
+    // The collapsed preference survives a reload.
+    await page.reload();
+    await expect(page.getByTestId("recent-header")).toBeVisible();
+    await expect(page.getByTestId("recents")).toHaveCount(0);
+
+    // Expanding restores the list.
+    await page.getByTestId("recent-header").click();
+    await expect(page.getByTestId("recents")).toBeVisible();
+  });
+
   test("stars a stop and surfaces it under Favourites", async ({ page }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");
