@@ -2,10 +2,49 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { routes, trips, shapes, stopTimes, stops } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
+import { getVehicles } from "@/lib/realtime";
 import { and, eq, inArray, asc, or, ilike } from "drizzle-orm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const normRoute = (s: string) =>
+  s.replace(/\s*(in|out)bound\s*$/i, "").trim().toLowerCase();
+
+/**
+ * Approximate "live flow" for a route from the speeds of its live vehicles.
+ * Not a traffic provider — just a rough sense of how freely the vehicles on
+ * this route are currently moving. Speeds are treated as km/h (the data.gov.my
+ * feeds report km/h despite GTFS-RT nominally using m/s).
+ */
+async function liveFlow(
+  feedKey: string,
+  keys: Set<string>,
+): Promise<{
+  level: "smooth" | "moderate" | "heavy" | "unknown";
+  avgKmh: number | null;
+  sample: number;
+}> {
+  let vehicles: Awaited<ReturnType<typeof getVehicles>>["vehicles"] = [];
+  try {
+    ({ vehicles } = await getVehicles(feedKey));
+  } catch {
+    return { level: "unknown", avgKmh: null, sample: 0 };
+  }
+  const onRoute = vehicles.filter(
+    (v) => v.routeId && keys.has(normRoute(v.routeId)),
+  );
+  // Use vehicles that are actually moving; stopped-at-stop zeros aren't traffic.
+  const speeds = onRoute
+    .map((v) => v.speed)
+    .filter((s): s is number => s != null && s > 1);
+  if (!speeds.length) {
+    return { level: "unknown", avgKmh: null, sample: onRoute.length };
+  }
+  const avg = speeds.reduce((a, b) => a + b, 0) / speeds.length;
+  const level = avg >= 30 ? "smooth" : avg >= 15 ? "moderate" : "heavy";
+  return { level, avgKmh: Math.round(avg), sample: onRoute.length };
+}
 
 /**
  * GET /api/routes/[feed]/[routeId]
@@ -134,6 +173,13 @@ export async function GET(
     });
   }
 
+  const flowKeys = new Set(
+    [route.routeId, route.shortName, route.longName]
+      .filter((s): s is string => !!s)
+      .map(normRoute),
+  );
+  const flow = await liveFlow(feedKey, flowKeys);
+
   return NextResponse.json({
     feedKey,
     feedName: getFeed(feedKey)?.name,
@@ -141,5 +187,6 @@ export async function GET(
     tripCount: routeTrips.length,
     shape,
     stops: orderedStops,
+    flow,
   });
 }

@@ -133,6 +133,7 @@ const ROUTE_DETAIL = {
     { stopId: "1001512", name: "MUZIUM NEGARA", lat: 3.1402, lon: 101.6901, seq: 2 },
     { stopId: "1001513", name: "PARLIMEN", lat: 3.1455, lon: 101.6952, seq: 3 },
   ],
+  flow: { level: "moderate", avgKmh: 22, sample: 3 },
 };
 
 const STOP_DETAIL = {

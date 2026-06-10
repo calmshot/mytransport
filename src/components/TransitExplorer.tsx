@@ -183,6 +183,13 @@ export default function TransitExplorer() {
   // same key the ETA endpoint dedupes on) so two directions of one route — or
   // several routes at a busy stop — each highlight independently.
   const [previewedEtaKey, setPreviewedEtaKey] = useState<string | null>(null);
+  // Approximate "live flow" for the route currently drawn on the map (from the
+  // route endpoint), or null when no route is shown.
+  const [routeFlow, setRouteFlow] = useState<{
+    level: "smooth" | "moderate" | "heavy" | "unknown";
+    avgKmh: number | null;
+    sample: number;
+  } | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -316,6 +323,7 @@ export default function TransitExplorer() {
     setActiveFeed(feedKey);
     if (clearOverlays) {
       setRoute(null);
+      setRouteFlow(null);
       setSelectedStop(null);
       setStopInfo(null);
     }
@@ -333,6 +341,7 @@ export default function TransitExplorer() {
       );
       const data = await res.json();
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteFlow(data.flow ?? null);
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
     } finally {
@@ -374,6 +383,7 @@ export default function TransitExplorer() {
       const data = await res.json();
       setRouteMsg(null);
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteFlow(data.flow ?? null);
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
     } finally {
@@ -400,6 +410,7 @@ export default function TransitExplorer() {
     if (previewedEtaKey === key) {
       setPreviewedEtaKey(null);
       setRoute(null);
+      setRouteFlow(null);
       return;
     }
     setPreviewedEtaKey(key);
@@ -417,6 +428,7 @@ export default function TransitExplorer() {
       const data = await res.json();
       setRouteMsg(null);
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteFlow(data.flow ?? null);
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
     } finally {
@@ -926,6 +938,44 @@ export default function TransitExplorer() {
             {routeMsg}
           </div>
         )}
+        {route &&
+          routeFlow &&
+          !mapLoading &&
+          (routeFlow.level !== "unknown" || routeFlow.sample > 0) && (
+            <div
+              data-testid="route-flow"
+              title="Approximate, from live vehicle speeds on this route"
+              className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700 shadow-lg ring-1 ring-black/10"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  routeFlow.level === "smooth"
+                    ? "bg-emerald-500"
+                    : routeFlow.level === "moderate"
+                      ? "bg-amber-500"
+                      : routeFlow.level === "heavy"
+                        ? "bg-red-500"
+                        : "bg-slate-400"
+                }`}
+              />
+              <span>
+                Traffic:{" "}
+                {routeFlow.level === "smooth"
+                  ? "Smooth"
+                  : routeFlow.level === "moderate"
+                    ? "Moderate"
+                    : routeFlow.level === "heavy"
+                      ? "Heavy"
+                      : "—"}
+                {routeFlow.avgKmh != null && (
+                  <span className="text-slate-400">
+                    {" "}
+                    · ~{routeFlow.avgKmh} km/h
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
       </main>
 
       {arOpen && (

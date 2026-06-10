@@ -76,6 +76,21 @@ test.describe("Realtime vehicles", () => {
     await routeReq;
   });
 
+  test("shows an approximate traffic status for the previewed route", async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await expect(page.locator(".veh-marker").first()).toBeVisible();
+    // Previewing a route surfaces its live flow estimate (mocked "moderate").
+    await page.locator(".veh-marker").first().click();
+
+    const flow = page.getByTestId("route-flow");
+    await expect(flow).toBeVisible();
+    await expect(flow).toContainText("Traffic: Moderate");
+    await expect(flow).toContainText("22 km/h");
+  });
+
   test("shows a loading pill while a clicked vehicle's route loads", async ({
     page,
   }) => {
