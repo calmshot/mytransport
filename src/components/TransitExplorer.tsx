@@ -116,7 +116,7 @@ function Spinner() {
 function RouteIcon() {
   return (
     <svg
-      className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -726,13 +726,13 @@ export default function TransitExplorer() {
                           data-testid="eta-preview"
                           aria-label={`Preview route ${e.label}${e.headsign ? ` toward ${e.headsign}` : ""} on the map`}
                           aria-pressed={active}
-                          className={`flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-emerald-100 ${
+                          className={`flex w-full items-start justify-between gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-emerald-100 ${
                             active ? "bg-emerald-100 ring-1 ring-emerald-400" : ""
                           }`}
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="flex min-w-0 items-start gap-1.5">
                             <RouteIcon />
-                            <span className="min-w-0 truncate">
+                            <span className="min-w-0 break-words">
                               <span className="font-medium text-slate-900">
                                 {e.label}
                               </span>
