@@ -207,6 +207,7 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
       feedKey,
       vehicles: VEHICLES_BY_FEED[feedKey] ?? [],
       fetchedAt: Date.now(),
+      serverNow: Date.now(),
       stale: false,
     });
   });

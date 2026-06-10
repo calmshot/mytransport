@@ -137,7 +137,13 @@ export default function TransitExplorer() {
   const [activeFeed, setActiveFeed] = useState<string>("");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [stale, setStale] = useState(false);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  // Snapshot freshness tracked skew-free: the data's age when we received it
+  // (computed from server-side timestamps) plus the client time of receipt, so
+  // the live "updated Xs ago" counter ticks correctly regardless of clock skew.
+  const [snapshot, setSnapshot] = useState<{
+    ageAtReceiptMs: number;
+    receivedAt: number;
+  } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [q, setQ] = useState("");
@@ -226,7 +232,15 @@ export default function TransitExplorer() {
       const data = await res.json();
       setVehicles(data.vehicles ?? []);
       setStale(!!data.stale);
-      setFetchedAt(data.fetchedAt ?? null);
+      if (data.fetchedAt != null) {
+        // Age computed from server timestamps only (skew-free), anchored to the
+        // client receipt time so the per-second tick advances it correctly.
+        const serverNow = data.serverNow ?? data.fetchedAt;
+        setSnapshot({
+          ageAtReceiptMs: Math.max(0, serverNow - data.fetchedAt),
+          receivedAt: Date.now(),
+        });
+      }
     } catch {
       /* keep previous */
     }
@@ -515,6 +529,12 @@ export default function TransitExplorer() {
     }
     return [...map.entries()];
   }, [feeds]);
+
+  // Live age of the current vehicle snapshot (ms), advanced by the per-second
+  // tick. Skew-free: based on the server-measured age plus client elapsed time.
+  const dataAgeMs = snapshot
+    ? snapshot.ageAtReceiptMs + (nowMs - snapshot.receivedAt)
+    : null;
 
   return (
     <div className="flex h-screen flex-col-reverse md:flex-row">
@@ -829,10 +849,10 @@ export default function TransitExplorer() {
             {activeFeedDef?.hasRealtime ? (
               <>
                 {vehicles.length} vehicle{vehicles.length === 1 ? "" : "s"} live
-                {fetchedAt && (
-                  <> · updated {Math.max(0, Math.round((nowMs - fetchedAt) / 1000))}s ago</>
+                {dataAgeMs != null && (
+                  <> · updated {Math.max(0, Math.round(dataAgeMs / 1000))}s ago</>
                 )}
-                {stale && fetchedAt != null && nowMs - fetchedAt > 60_000 && (
+                {stale && dataAgeMs != null && dataAgeMs > 60_000 && (
                   <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
                     cached
                   </span>

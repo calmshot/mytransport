@@ -138,6 +138,7 @@ test.describe("Realtime vehicles", () => {
         vehicles: VEHICLES_BY_FEED[feedKey] ?? [],
         // 2 minutes old => should be flagged as cached.
         fetchedAt: Date.now() - 120_000,
+        serverNow: Date.now(),
         stale: true,
       }),
     });
@@ -153,6 +154,7 @@ test.describe("Realtime vehicles", () => {
         feedKey,
         vehicles: VEHICLES_BY_FEED[feedKey] ?? [],
         fetchedAt: Date.now(), // fresh
+        serverNow: Date.now(),
         stale: true,
       }),
     });

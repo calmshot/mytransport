@@ -20,13 +20,18 @@ export async function GET(req: NextRequest) {
 
   try {
     const result = await getVehicles(feedKey);
-    return NextResponse.json(result, {
-      headers: {
-        // Allow CDN/browser to reuse for a few seconds; server cache is the
-        // primary defence against the upstream rate limit.
-        "Cache-Control": "public, max-age=10, stale-while-revalidate=20",
+    // Include the server's "now" so the client can show the snapshot's true age
+    // without being thrown off by client/server clock skew.
+    return NextResponse.json(
+      { ...result, serverNow: Date.now() },
+      {
+        headers: {
+          // Allow CDN/browser to reuse for a few seconds; server cache is the
+          // primary defence against the upstream rate limit.
+          "Cache-Control": "public, max-age=10, stale-while-revalidate=20",
+        },
       },
-    });
+    );
   } catch (err) {
     return NextResponse.json(
       { error: (err as Error).message },
