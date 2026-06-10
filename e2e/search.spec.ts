@@ -206,6 +206,39 @@ test.describe("Search", () => {
     await expect(row).not.toContainText("30000168");
   });
 
+  test("collapses duplicate departures at the same time", async ({ page }) => {
+    // Same route/direction/time listed twice (e.g. duplicate service variants)
+    // plus one distinct departure -> the list should show two rows, not three.
+    await page.route("**/api/stops/ktmb/*", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          feedKey: "ktmb",
+          feedName: "KTMB (Rail)",
+          stop: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.1342, lon: 101.6861 },
+          now: "12:00:00",
+          serviceFiltered: true,
+          routes: [{ feedKey: "ktmb", routeId: "KTM1", shortName: "KTM1", longName: "Seremban Line", type: 2, color: null }],
+          departures: [
+            { tripId: "a1", arrival: "12:15:00", departure: "12:15:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
+            { tripId: "a2", arrival: "12:15:00", departure: "12:15:00", routeId: "KTM1", headsign: "Pulau Sebang", route: { shortName: "KTM1", longName: "Seremban Line" } },
+            { tripId: "a3", arrival: "12:45:00", departure: "12:45:00", routeId: "KTM1", headsign: "Batu Caves", route: { shortName: "KTM1", longName: "Seremban Line" } },
+          ],
+        }),
+      }),
+    );
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+
+    await expect(page.getByTestId("departure-row")).toHaveCount(2);
+  });
+
   test("clearing the query removes results", async ({ page }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");

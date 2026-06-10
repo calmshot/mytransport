@@ -472,7 +472,16 @@ export default function TransitExplorer() {
       const t = d.arrival ?? d.departure;
       return t && t >= stopInfo.now;
     });
-    return (future.length ? future : stopInfo.departures).slice(0, 20);
+    // Collapse duplicate trips that share the same route, direction and time
+    // (some feeds list the same departure under several service variants).
+    const seen = new Set<string>();
+    const deduped = (future.length ? future : stopInfo.departures).filter((d) => {
+      const key = `${d.routeId}|${d.headsign ?? ""}|${d.arrival ?? ""}|${d.departure ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    return deduped.slice(0, 20);
   }, [stopInfo]);
 
   // Live "current time" in the stop's schedule (seconds since midnight, MYT),
