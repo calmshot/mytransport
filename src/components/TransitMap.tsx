@@ -10,6 +10,16 @@ export interface RouteShape {
   stops: { stopId: string; name: string | null; lat: number | null; lon: number | null }[];
 }
 
+/** Next stop ahead of a vehicle, resolved lazily when its marker is clicked. */
+export interface VehicleNextStop {
+  stopId: string;
+  name: string | null;
+  lat: number | null;
+  lon: number | null;
+  distM: number;
+  etaMin: number;
+}
+
 interface Props {
   vehicles: Vehicle[];
   route?: RouteShape | null;
@@ -17,6 +27,8 @@ interface Props {
   selectedStop?: { lat: number; lon: number; name: string | null } | null;
   /** Called when a vehicle marker is clicked (e.g. to show its route). */
   onVehicleClick?: (vehicle: Vehicle) => void;
+  /** Resolves the next stop for a clicked vehicle (shown in its popup). */
+  onVehicleNextStop?: (vehicle: Vehicle) => Promise<VehicleNextStop | null>;
   /** Called when one of the drawn route stops is clicked. */
   onRouteStopClick?: (stop: {
     stopId: string;
@@ -37,6 +49,40 @@ function escapeHtml(s: string): string {
         c
       ] as string,
   );
+}
+
+/** Build the vehicle popup markup, optionally with a next-stop line/state. */
+function vehiclePopupHtml(
+  v: Vehicle,
+  next?:
+    | { state: "loading" }
+    | { state: "error" }
+    | { state: "done"; stop: VehicleNextStop | null },
+): string {
+  const head = `${escapeHtml(v.label ?? v.id)}${
+    v.routeId ? ` · route ${escapeHtml(v.routeId)}` : ""
+  }`;
+  let line = "";
+  if (next?.state === "loading") {
+    line = `<span style="color:#64748b">Finding next stop…</span>`;
+  } else if (next?.state === "error") {
+    line = `<span style="color:#64748b">Next stop unavailable</span>`;
+  } else if (next?.state === "done") {
+    if (next.stop) {
+      const eta =
+        next.stop.etaMin != null
+          ? ` <span style="color:#64748b">· ~${next.stop.etaMin} min</span>`
+          : "";
+      line =
+        `<span style="color:#64748b">Next stop:</span> ` +
+        `<strong>${escapeHtml(next.stop.name ?? next.stop.stopId)}</strong>${eta}`;
+    } else {
+      line = `<span style="color:#64748b">No upcoming stop on this route</span>`;
+    }
+  }
+  return `<div style="font-size:13px;line-height:1.4">${head}${
+    line ? `<br/>${line}` : ""
+  }</div>`;
 }
 
 // Free, no-API-key vector style.
@@ -63,6 +109,7 @@ export default function TransitMap({
   route,
   selectedStop,
   onVehicleClick,
+  onVehicleNextStop,
   onRouteStopClick,
   flyTo,
   vehicleType = "bus",
@@ -80,8 +127,13 @@ export default function TransitMap({
   // plus the latest onVehicleClick handler.
   const vehByIdRef = useRef<Map<string, Vehicle>>(new Map());
   const onVehicleClickRef = useRef<Props["onVehicleClick"]>(onVehicleClick);
+  const onVehicleNextStopRef =
+    useRef<Props["onVehicleNextStop"]>(onVehicleNextStop);
   const onRouteStopClickRef =
     useRef<Props["onRouteStopClick"]>(onRouteStopClick);
+  // Monotonic token per vehicle so a stale next-stop fetch can't overwrite a
+  // newer one's popup.
+  const nextStopReqRef = useRef<Map<string, number>>(new Map());
 
   // Sync vehicle markers on the map against the latest vehicles. Safe to call
   // any time; recreates markers if markersRef was cleared (e.g. after the map
@@ -109,14 +161,34 @@ export default function TransitMap({
         el.appendChild(inner);
         el.addEventListener("click", () => {
           const current = vehByIdRef.current.get(v.id);
-          if (current) onVehicleClickRef.current?.(current);
+          if (!current) return;
+          onVehicleClickRef.current?.(current);
+
+          // Populate the popup's "next stop" line (clicking opens the popup).
+          const popup = markersRef.current.get(v.id)?.getPopup();
+          const fetchNext = onVehicleNextStopRef.current;
+          if (!popup) return;
+          if (!fetchNext) {
+            popup.setHTML(vehiclePopupHtml(current));
+            return;
+          }
+          popup.setHTML(vehiclePopupHtml(current, { state: "loading" }));
+          const token = (nextStopReqRef.current.get(v.id) ?? 0) + 1;
+          nextStopReqRef.current.set(v.id, token);
+          fetchNext(current)
+            .then((stop) => {
+              if (nextStopReqRef.current.get(v.id) !== token) return;
+              popup.setHTML(vehiclePopupHtml(current, { state: "done", stop }));
+            })
+            .catch(() => {
+              if (nextStopReqRef.current.get(v.id) !== token) return;
+              popup.setHTML(vehiclePopupHtml(current, { state: "error" }));
+            });
         });
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([v.lon, v.lat])
           .setPopup(
-            new maplibregl.Popup({ offset: 12 }).setText(
-              `${v.label ?? v.id}${v.routeId ? ` · route ${v.routeId}` : ""}`,
-            ),
+            new maplibregl.Popup({ offset: 12 }).setHTML(vehiclePopupHtml(v)),
           )
           .addTo(map);
         markers.set(v.id, marker);
@@ -312,11 +384,19 @@ export default function TransitMap({
   // Mirror the latest props into refs and sync markers on the map.
   useEffect(() => {
     onVehicleClickRef.current = onVehicleClick;
+    onVehicleNextStopRef.current = onVehicleNextStop;
     onRouteStopClickRef.current = onRouteStopClick;
     vehiclesRef.current = vehicles;
     vehicleTypeRef.current = vehicleType;
     renderMarkers();
-  }, [vehicles, vehicleType, onVehicleClick, onRouteStopClick, renderMarkers]);
+  }, [
+    vehicles,
+    vehicleType,
+    onVehicleClick,
+    onVehicleNextStop,
+    onRouteStopClick,
+    renderMarkers,
+  ]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

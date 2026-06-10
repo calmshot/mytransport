@@ -51,6 +51,19 @@ test.describe("Realtime vehicles", () => {
     await expect(page.locator(".maplibregl-popup")).toContainText("KTM1");
   });
 
+  test("vehicle popup shows the next stop ahead", async ({ page }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await page.locator(".veh-marker").first().click();
+
+    const popup = page.locator(".maplibregl-popup");
+    await expect(popup).toBeVisible();
+    // Next-stop line is resolved from /api/vehicles/next-stop (mocked).
+    await expect(popup).toContainText("Next stop:");
+    await expect(popup).toContainText("BANK NEGARA");
+    await expect(popup).toContainText("~4 min");
+  });
+
   test("clicking a marker loads that vehicle's route", async ({ page }) => {
     await setupMocks(page);
     await page.goto("/");

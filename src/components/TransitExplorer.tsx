@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import type { RouteShape } from "@/components/TransitMap";
+import type { RouteShape, VehicleNextStop } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
 
 const TransitMap = dynamic(() => import("@/components/TransitMap"), {
@@ -201,6 +201,26 @@ export default function TransitExplorer() {
       /* keep previous */
     }
   }, []);
+
+  // Resolve the next stop for a clicked vehicle (shown in its map popup).
+  const fetchVehicleNextStop = useCallback(
+    async (v: Vehicle): Promise<VehicleNextStop | null> => {
+      if (!activeFeed || (!v.routeId && !v.tripId)) return null;
+      const sp = new URLSearchParams();
+      sp.set("feed", activeFeed);
+      if (v.routeId) sp.set("routeId", v.routeId);
+      if (v.tripId) sp.set("tripId", v.tripId);
+      sp.set("lat", String(v.lat));
+      sp.set("lon", String(v.lon));
+      if (v.bearing != null) sp.set("bearing", String(v.bearing));
+      if (v.speed != null) sp.set("spd", String(v.speed));
+      const res = await fetch(`/api/vehicles/next-stop?${sp.toString()}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.nextStop ?? null;
+    },
+    [activeFeed],
+  );
 
   // Poll vehicles for the active feed. Markers from the previous feed are
   // cleared in the selection handlers (selectFeed) before this runs.
@@ -735,6 +755,7 @@ export default function TransitExplorer() {
           route={route}
           selectedStop={selectedStop}
           onVehicleClick={openVehicleRoute}
+          onVehicleNextStop={fetchVehicleNextStop}
           onRouteStopClick={openRouteStop}
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}

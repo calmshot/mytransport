@@ -209,6 +209,25 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
     });
   });
 
+  // Next stop for a clicked vehicle. Registered AFTER the vehicles glob so it
+  // takes precedence (Playwright matches the most recently added route first).
+  await page.route("**/api/vehicles/next-stop**", (route) => {
+    const url = new URL(route.request().url());
+    const routeId = url.searchParams.get("routeId") ?? "";
+    return json(route, {
+      feedKey: url.searchParams.get("feed") ?? "",
+      routeId,
+      nextStop: {
+        stopId: "19101",
+        name: "BANK NEGARA",
+        lat: 3.155,
+        lon: 101.693,
+        distM: 1200,
+        etaMin: 4,
+      },
+    });
+  });
+
   // Search.
   await page.route("**/api/search**", (route) => {
     const url = new URL(route.request().url());
