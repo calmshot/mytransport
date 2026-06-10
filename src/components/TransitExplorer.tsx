@@ -261,7 +261,7 @@ export default function TransitExplorer() {
       );
       const data = await res.json();
       setStopInfo(data);
-      setStopFetchedAt(Date.now());
+      setStopFetchedAt(nowMs);
     } catch {
       setStopInfo(null);
     }

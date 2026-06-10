@@ -147,7 +147,9 @@ automatically. Coverage includes:
   service alerts (promised by them for 2026), so true live ETAs aren't
   available. Clicking a stop shows scheduled arrivals (with a live countdown)
   plus an **approximate** live ETA estimated from nearby approaching vehicles
-  (straight-line distance ÷ speed) — a rough guide, not road-accurate.
+  by distance **along the route shape** (vehicle snapped to the polyline, then
+  remaining distance ÷ speed — ignores traffic; straight-line fallback when a
+  route has no shape data).
 - Stop departures are filtered to **today's service** via the GTFS `calendar`
   (weekday + date range, Malaysia time). GTFS `calendar_dates` exceptions
   (public holidays / special days) are **not yet loaded**, so holiday
