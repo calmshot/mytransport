@@ -18,6 +18,7 @@ const UserGuide = dynamic(() => import("@/components/UserGuide"), {
 
 const GUIDE_SEEN_KEY = "mytransit.guideSeen.v1";
 const RECENTS_KEY = "mytransit.recents.v1";
+const FAVS_KEY = "mytransit.favs.v1";
 
 interface Feed {
   feedKey: string;
@@ -144,6 +145,83 @@ function RouteIcon() {
   );
 }
 
+/** A star toggle for favouriting a route/stop. Standalone (never nested in
+ *  another button) so it stays valid HTML and clickable independently. */
+function StarButton({
+  active,
+  onToggle,
+  label,
+}: {
+  active: boolean;
+  onToggle: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={active}
+      aria-label={active ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
+      title={active ? "Remove from favourites" : "Add to favourites"}
+      data-testid="fav-toggle"
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-base transition-colors hover:bg-amber-50 ${
+        active ? "text-amber-500" : "text-slate-300 hover:text-amber-400"
+      }`}
+    >
+      {active ? "★" : "☆"}
+    </button>
+  );
+}
+
+/** One row in the Favourites / Recent lists: tap to reopen, with a star to
+ *  toggle favourite. Kept generic so both lists share the same markup. */
+function SavedItemRow({
+  it,
+  loading,
+  disabled,
+  favActive,
+  onOpen,
+  onToggleFav,
+  testid,
+}: {
+  it: SavedItem;
+  loading: boolean;
+  disabled: boolean;
+  favActive: boolean;
+  onOpen: () => void;
+  onToggleFav: () => void;
+  testid: string;
+}) {
+  const title =
+    it.kind === "route"
+      ? (it.item.shortName ?? it.item.longName ?? it.item.routeId)
+      : (it.item.name ?? it.item.stopId);
+  return (
+    <li className="flex items-center gap-1">
+      <button
+        onClick={onOpen}
+        disabled={disabled}
+        data-testid={testid}
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+          disabled && !loading ? "opacity-40" : ""
+        }`}
+      >
+        <span aria-hidden="true" className="shrink-0 text-slate-400">
+          {it.kind === "route" ? "↳" : "◉"}
+        </span>
+        <span className="min-w-0 flex-1 truncate">
+          <span className="text-slate-900">{title}</span>
+          <span className="block text-[11px] text-slate-400">
+            {it.item.feedName}
+          </span>
+        </span>
+        {loading && <Spinner />}
+      </button>
+      <StarButton active={favActive} onToggle={onToggleFav} label={title} />
+    </li>
+  );
+}
+
 export default function TransitExplorer() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [activeFeed, setActiveFeed] = useState<string>("");
@@ -187,6 +265,8 @@ export default function TransitExplorer() {
   const [searching, setSearching] = useState(false);
   // Recently opened routes/stops (one-tap to reopen), persisted locally.
   const [recents, setRecents] = useState<SavedItem[]>([]);
+  // Starred routes/stops, persisted locally.
+  const [favs, setFavs] = useState<SavedItem[]>([]);
   // Key of the search result currently being opened ("route:feed:id" or
   // "stop:feed:id"), so we can show a spinner on the clicked row.
   const [openingKey, setOpeningKey] = useState<string | null>(null);
@@ -230,15 +310,24 @@ export default function TransitExplorer() {
     }
   }
 
-  // Load recents once on mount (deferred so we don't setState in the effect body
-  // and to avoid an SSR/client hydration mismatch).
+  // Load recents + favourites once on mount (deferred so we don't setState in
+  // the effect body and to avoid an SSR/client hydration mismatch).
   useEffect(() => {
     let raf = 0;
     try {
-      const raw = localStorage.getItem(RECENTS_KEY);
-      const parsed = raw ? (JSON.parse(raw) as SavedItem[]) : null;
-      if (Array.isArray(parsed) && parsed.length) {
-        raf = requestAnimationFrame(() => setRecents(parsed));
+      const recentsRaw = localStorage.getItem(RECENTS_KEY);
+      const favsRaw = localStorage.getItem(FAVS_KEY);
+      const recentsParsed = recentsRaw
+        ? (JSON.parse(recentsRaw) as SavedItem[])
+        : null;
+      const favsParsed = favsRaw ? (JSON.parse(favsRaw) as SavedItem[]) : null;
+      const hasRecents = Array.isArray(recentsParsed) && recentsParsed.length;
+      const hasFavs = Array.isArray(favsParsed) && favsParsed.length;
+      if (hasRecents || hasFavs) {
+        raf = requestAnimationFrame(() => {
+          if (hasRecents) setRecents(recentsParsed!);
+          if (hasFavs) setFavs(favsParsed!);
+        });
       }
     } catch {
       /* ignore malformed/unavailable storage */
@@ -270,6 +359,24 @@ export default function TransitExplorer() {
     } catch {
       /* ignore */
     }
+  }
+
+  const favKeys = useMemo(() => new Set(favs.map(savedKey)), [favs]);
+
+  function toggleFav(entry: SavedItem) {
+    setFavs((cur) => {
+      const k = savedKey(entry);
+      const exists = cur.some((i) => savedKey(i) === k);
+      const next = exists
+        ? cur.filter((i) => savedKey(i) !== k)
+        : [entry, ...cur];
+      try {
+        localStorage.setItem(FAVS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
   }
 
   useEffect(() => {
@@ -674,13 +781,16 @@ export default function TransitExplorer() {
                   const key = `route:${r.feedKey}:${r.routeId}`;
                   const loading = openingKey === key;
                   return (
-                    <li key={`${r.feedKey}:${r.routeId}`}>
+                    <li
+                      key={`${r.feedKey}:${r.routeId}`}
+                      className="flex items-center gap-1"
+                    >
                       <button
                         onClick={() => openRoute(r)}
                         disabled={!!openingKey}
                         aria-busy={loading}
                         data-testid="route-result"
-                        className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
                           openingKey && !loading ? "opacity-40" : ""
                         }`}
                       >
@@ -695,6 +805,11 @@ export default function TransitExplorer() {
                         </span>
                         {loading && <Spinner />}
                       </button>
+                      <StarButton
+                        active={favKeys.has(key)}
+                        onToggle={() => toggleFav({ kind: "route", item: r })}
+                        label={r.shortName ?? r.longName ?? r.routeId}
+                      />
                     </li>
                   );
                 })}
@@ -712,13 +827,16 @@ export default function TransitExplorer() {
                   const key = `stop:${s.feedKey}:${s.stopId}`;
                   const loading = openingKey === key;
                   return (
-                    <li key={`${s.feedKey}:${s.stopId}`}>
+                    <li
+                      key={`${s.feedKey}:${s.stopId}`}
+                      className="flex items-center gap-1"
+                    >
                       <button
                         onClick={() => openStop(s)}
                         disabled={!!openingKey}
                         aria-busy={loading}
                         data-testid="stop-result"
-                        className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
                           openingKey && !loading ? "opacity-40" : ""
                         }`}
                       >
@@ -732,6 +850,11 @@ export default function TransitExplorer() {
                         </span>
                         {loading && <Spinner />}
                       </button>
+                      <StarButton
+                        active={favKeys.has(key)}
+                        onToggle={() => toggleFav({ kind: "stop", item: s })}
+                        label={s.name ?? s.stopId}
+                      />
                     </li>
                   );
                 })}
@@ -739,11 +862,41 @@ export default function TransitExplorer() {
             </div>
           )}
 
-          {/* Empty state: recents (one tap to reopen) or a friendly hint. */}
+          {/* Empty state: favourites + recents (one tap to reopen), or a
+              friendly hint when the visitor has nothing saved yet. */}
           {q.trim().length < 2 && !searching && (
-            <div className="mt-2">
+            <div className="mt-2 space-y-3">
+              {favs.length > 0 && (
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
+                    Favourites
+                  </p>
+                  <ul className="space-y-1" data-testid="favourites">
+                    {favs.map((it) => {
+                      const k = savedKey(it);
+                      return (
+                        <SavedItemRow
+                          key={k}
+                          it={it}
+                          loading={openingKey === k}
+                          disabled={!!openingKey}
+                          favActive={true}
+                          onOpen={() =>
+                            it.kind === "route"
+                              ? openRoute(it.item)
+                              : openStop(it.item)
+                          }
+                          onToggleFav={() => toggleFav(it)}
+                          testid="favourite-item"
+                        />
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
               {recents.length > 0 ? (
-                <>
+                <div>
                   <div className="mb-1 flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase text-slate-400">
                       Recent
@@ -759,51 +912,33 @@ export default function TransitExplorer() {
                   <ul className="space-y-1" data-testid="recents">
                     {recents.map((it) => {
                       const k = savedKey(it);
-                      const loading = openingKey === k;
-                      const title =
-                        it.kind === "route"
-                          ? (it.item.shortName ??
-                            it.item.longName ??
-                            it.item.routeId)
-                          : (it.item.name ?? it.item.stopId);
                       return (
-                        <li key={k}>
-                          <button
-                            onClick={() =>
-                              it.kind === "route"
-                                ? openRoute(it.item)
-                                : openStop(it.item)
-                            }
-                            disabled={!!openingKey}
-                            data-testid="recent-item"
-                            className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
-                              openingKey && !loading ? "opacity-40" : ""
-                            }`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="shrink-0 text-slate-400"
-                            >
-                              {it.kind === "route" ? "↳" : "◉"}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate">
-                              <span className="text-slate-900">{title}</span>
-                              <span className="block text-[11px] text-slate-400">
-                                {it.item.feedName}
-                              </span>
-                            </span>
-                            {loading && <Spinner />}
-                          </button>
-                        </li>
+                        <SavedItemRow
+                          key={k}
+                          it={it}
+                          loading={openingKey === k}
+                          disabled={!!openingKey}
+                          favActive={favKeys.has(k)}
+                          onOpen={() =>
+                            it.kind === "route"
+                              ? openRoute(it.item)
+                              : openStop(it.item)
+                          }
+                          onToggleFav={() => toggleFav(it)}
+                          testid="recent-item"
+                        />
                       );
                     })}
                   </ul>
-                </>
+                </div>
               ) : (
-                <p className="text-xs leading-relaxed text-slate-400">
-                  Search for a route or stop above, or tap a moving vehicle on
-                  the map to see where it&apos;s heading.
-                </p>
+                favs.length === 0 && (
+                  <p className="text-xs leading-relaxed text-slate-400">
+                    Search for a route or stop above, or tap a moving vehicle on
+                    the map to see where it&apos;s heading. Star anything to pin
+                    it here.
+                  </p>
+                )
               )}
             </div>
           )}
@@ -821,16 +956,37 @@ export default function TransitExplorer() {
                   {stopInfo.feedName} · next arrivals
                 </p>
               </div>
-              <button
-                onClick={() => {
-                  setStopInfo(null);
-                  setSelectedStop(null);
-                }}
-                aria-label="Clear stop"
-                className="text-xs text-slate-400 hover:text-slate-700"
-              >
-                ✕
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                <StarButton
+                  active={favKeys.has(
+                    `stop:${stopInfo.feedKey}:${stopInfo.stop.stopId}`,
+                  )}
+                  onToggle={() =>
+                    toggleFav({
+                      kind: "stop",
+                      item: {
+                        feedKey: stopInfo.feedKey,
+                        stopId: stopInfo.stop.stopId,
+                        name: stopInfo.stop.name,
+                        lat: stopInfo.stop.lat,
+                        lon: stopInfo.stop.lon,
+                        feedName: stopInfo.feedName ?? stopInfo.feedKey,
+                      },
+                    })
+                  }
+                  label={stopInfo.stop.name ?? stopInfo.stop.stopId}
+                />
+                <button
+                  onClick={() => {
+                    setStopInfo(null);
+                    setSelectedStop(null);
+                  }}
+                  aria-label="Clear stop"
+                  className="text-xs text-slate-400 hover:text-slate-700"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             {stopInfo.stop.lat != null && stopInfo.stop.lon != null && (

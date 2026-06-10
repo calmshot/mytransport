@@ -276,6 +276,35 @@ test.describe("Search", () => {
     ).toBeVisible();
   });
 
+  test("stars a stop and surfaces it under Favourites", async ({ page }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+
+    // Star the first stop result via its row's star toggle.
+    const firstStopRow = page
+      .locator("li", { has: page.getByTestId("stop-result") })
+      .first();
+    await firstStopRow.getByTestId("fav-toggle").click();
+
+    // Clearing the search reveals the Favourites section with the stop.
+    await page.getByTestId("clear-search").click();
+    const favourites = page.getByTestId("favourites");
+    await expect(favourites).toBeVisible();
+    await expect(
+      favourites.getByTestId("favourite-item").first(),
+    ).toContainText("KL SENTRAL");
+
+    // Tapping a favourite reopens it.
+    await favourites.getByTestId("favourite-item").first().click();
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+
+    // Unstarring from the Favourites row removes it from the list.
+    await favourites.getByTestId("fav-toggle").first().click();
+    await expect(page.getByTestId("favourites")).toHaveCount(0);
+  });
+
   test("the clear button empties the search box and results", async ({
     page,
   }) => {
