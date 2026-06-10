@@ -165,12 +165,29 @@ export interface MockOptions {
   vehiclesOverride?: (feedKey: string) => unknown;
   /** Make /api/routes/* return 404 (e.g. a realtime route_id not in static GTFS). */
   routeNotFound?: boolean;
+  /**
+   * Pre-set the "first-run guide already seen" flag so its modal doesn't overlay
+   * the UI (default true). Set false in the guide spec to test first-run behaviour.
+   */
+  markGuideSeen?: boolean;
 }
 
 /**
  * Install all network mocks on a page. Call BEFORE page.goto().
  */
 export async function setupMocks(page: Page, opts: MockOptions = {}) {
+  // Mark the first-run user guide as already seen so its modal doesn't overlay
+  // the UI during tests. The dedicated guide spec opts out to test it.
+  if (opts.markGuideSeen ?? true) {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem("mytransit.guideSeen.v1", "1");
+      } catch {
+        /* ignore */
+      }
+    });
+  }
+
   // MapLibre style.
   await page.route(/tiles\.openfreemap\.org\/.*/, (route) => json(route, MINIMAL_STYLE));
 

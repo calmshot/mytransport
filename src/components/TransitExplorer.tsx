@@ -12,6 +12,12 @@ const TransitMap = dynamic(() => import("@/components/TransitMap"), {
 
 const ARView = dynamic(() => import("@/components/ARView"), { ssr: false });
 
+const UserGuide = dynamic(() => import("@/components/UserGuide"), {
+  ssr: false,
+});
+
+const GUIDE_SEEN_KEY = "mytransit.guideSeen.v1";
+
 interface Feed {
   feedKey: string;
   name: string;
@@ -107,6 +113,30 @@ export default function TransitExplorer() {
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [arOpen, setArOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  // Show the onboarding guide automatically on a visitor's first visit.
+  useEffect(() => {
+    let seen = true;
+    try {
+      seen = !!localStorage.getItem(GUIDE_SEEN_KEY);
+    } catch {
+      /* localStorage unavailable (private mode) — treat as seen */
+    }
+    if (seen) return;
+    // Defer so we don't setState synchronously inside the effect body.
+    const id = requestAnimationFrame(() => setGuideOpen(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  function closeGuide() {
+    setGuideOpen(false);
+    try {
+      localStorage.setItem(GUIDE_SEEN_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }
 
   useEffect(() => {
     fetch("/api/agencies")
@@ -338,12 +368,25 @@ export default function TransitExplorer() {
       {/* Sidebar */}
       <aside className="flex w-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-slate-200 bg-white p-4 md:w-96 md:flex-none md:border-t-0 md:border-r">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">
-            MY Transit Live
-          </h1>
-          <p className="text-xs text-slate-500">
-            Malaysia public transport · realtime positions & schedules
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h1 className="text-lg font-bold text-slate-900">
+                MY Transit Live
+              </h1>
+              <p className="text-xs text-slate-500">
+                Malaysia public transport · realtime positions & schedules
+              </p>
+            </div>
+            <button
+              onClick={() => setGuideOpen(true)}
+              aria-label="Open user guide"
+              title="How to use this app"
+              data-testid="open-guide"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
+            >
+              ?
+            </button>
+          </div>
         </div>
 
         {/* Search */}
@@ -613,6 +656,18 @@ export default function TransitExplorer() {
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}
         />
+        {/* Floating help button — always visible over the map. On mobile the
+            sidebar (and its "?" button) sits below the fold, so this keeps the
+            guide reachable. Hidden on desktop where the header "?" is visible. */}
+        <button
+          onClick={() => setGuideOpen(true)}
+          aria-label="Open user guide"
+          title="How to use this app"
+          data-testid="open-guide-map"
+          className="absolute left-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-base font-bold text-blue-600 shadow-md ring-1 ring-black/10 hover:bg-blue-50 md:hidden"
+        >
+          ?
+        </button>
         {routeMsg && (
           <div
             data-testid="route-msg"
@@ -630,6 +685,8 @@ export default function TransitExplorer() {
           onClose={() => setArOpen(false)}
         />
       )}
+
+      {guideOpen && <UserGuide open onClose={closeGuide} />}
     </div>
   );
 }
