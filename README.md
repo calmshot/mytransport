@@ -33,6 +33,10 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 - **Bahasa Malaysia / English** — a one-tap header toggle switches all UI chrome
   (auto-detected from the browser on first visit, persisted to localStorage). A
   tiny in-house dictionary (`src/components/LanguageProvider.tsx`), no deps.
+- **Installable PWA** — web app manifest + icons + a hand-rolled service worker
+  (`public/sw.js`) for offline-lite: static assets are cached
+  stale-while-revalidate and navigations fall back to a bilingual `/offline`
+  page (API/realtime is never cached). SW registers in production only.
 - **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 
 ## How it works (and why)

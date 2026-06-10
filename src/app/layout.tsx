@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -16,6 +17,20 @@ export const metadata: Metadata = {
   title: "MY Transit Live — Malaysia Public Transport",
   description:
     "Search Malaysia public transport routes and stops and track buses and trains in real time, powered by data.gov.my GTFS APIs.",
+  applicationName: "MY Transit Live",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "MY Transit Live",
+  },
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/apple-icon.png",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#2563eb",
 };
 
 export default function RootLayout({
@@ -30,6 +45,7 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         {children}
+        <ServiceWorkerRegister />
       </body>
     </html>
   );
