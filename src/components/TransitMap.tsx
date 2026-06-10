@@ -219,9 +219,13 @@ export default function TransitMap({
     // "Locate me" control: shows the user's position with an accuracy ring and
     // recentres the map on it. We also auto-trigger it once on load so the map
     // snaps to the user's location (browser will prompt for permission).
+    // trackUserLocation is intentionally OFF: with it on, the camera stays
+    // locked to GPS and would yank back to the user right after we fit the map
+    // to a previewed route/stop. One-shot centring avoids that bounce while the
+    // dot still updates as the user moves.
     const geolocate = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true },
-      trackUserLocation: true,
+      trackUserLocation: false,
       showUserLocation: true,
       showAccuracyCircle: true,
     });
