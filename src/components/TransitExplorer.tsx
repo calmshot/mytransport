@@ -334,9 +334,9 @@ export default function TransitExplorer() {
   }, [feeds]);
 
   return (
-    <div className="flex h-screen flex-col md:flex-row">
+    <div className="flex h-screen flex-col-reverse md:flex-row">
       {/* Sidebar */}
-      <aside className="flex w-full flex-col gap-4 overflow-y-auto border-b border-slate-200 bg-white p-4 md:w-96 md:border-b-0 md:border-r">
+      <aside className="flex w-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-slate-200 bg-white p-4 md:w-96 md:flex-none md:border-t-0 md:border-r">
         <div>
           <h1 className="text-lg font-bold text-slate-900">
             MY Transit Live
@@ -472,7 +472,7 @@ export default function TransitExplorer() {
                           </span>
                         )}
                       </span>
-                      <span className="text-right">
+                      <span className="shrink-0 whitespace-nowrap text-right">
                         <span className="mr-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-medium text-white">
                           ~{e.etaMin} min
                         </span>
@@ -514,7 +514,7 @@ export default function TransitExplorer() {
                           <span className="text-slate-500"> {d.headsign}</span>
                         )}
                       </span>
-                      <span className="shrink-0 text-right">
+                      <span className="shrink-0 whitespace-nowrap text-right">
                         {eta && (
                           <span
                             className={`mr-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${
@@ -603,7 +603,7 @@ export default function TransitExplorer() {
       </aside>
 
       {/* Map */}
-      <main className="relative flex-1">
+      <main className="relative h-[50vh] w-full md:h-auto md:flex-1">
         <TransitMap
           vehicles={vehicles}
           route={route}

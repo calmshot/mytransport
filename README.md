@@ -129,6 +129,9 @@ automatically. Coverage includes:
 - **Geolocation** — locate-me control present and auto-snap on load.
 - **AR view** — opens a camera dialog, lists nearby vehicles within the chosen
   radius (compass-fallback path), and closes again.
+- **Responsive** — across mobile/tablet/desktop viewports: no horizontal
+  overflow in any state, and the map stays visibly sized (on mobile the map sits
+  on top with the scrollable panel below; side-by-side on desktop).
 
 ## API reference
 
