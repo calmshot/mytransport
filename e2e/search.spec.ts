@@ -90,6 +90,33 @@ test.describe("Search", () => {
     await expect(page.getByTestId("departure-row")).toHaveCount(0);
   });
 
+  test("lists the routes serving a stop and draws one on tap", async ({
+    page,
+  }) => {
+    await page.getByPlaceholder("Search routes or stops…").fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+
+    // The routes serving this stop are shown as tappable chips.
+    const chips = page.getByTestId("stop-routes");
+    await expect(chips).toBeVisible();
+    const chip = chips.getByTestId("stop-route").first();
+    await expect(chip).toContainText("KTM1");
+
+    // Tapping a route draws it (Share appears) and keeps the stop panel open.
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("share-link")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+  });
+
   test("previewing a live vehicle's route from a stop draws it on the map", async ({
     page,
   }) => {

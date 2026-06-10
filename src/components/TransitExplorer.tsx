@@ -72,6 +72,11 @@ interface StopInfo {
   stop: { stopId: string; name: string | null; lat: number | null; lon: number | null };
   now: string;
   serviceFiltered?: boolean;
+  routes?: {
+    routeId: string;
+    shortName: string | null;
+    longName: string | null;
+  }[];
   departures: StopDeparture[];
 }
 
@@ -1266,6 +1271,38 @@ export default function TransitExplorer() {
                   {t("stop.openMaps")}
                 </a>
               </p>
+            )}
+
+            {/* Routes serving this stop — tap a chip to draw it on the map
+                (keeps the stop open, like the live-ETA preview). */}
+            {stopInfo.routes && stopInfo.routes.length > 0 && (
+              <div className="mt-2">
+                <p className="mb-1 text-[11px] font-semibold uppercase text-slate-400">
+                  {t("stop.routesHere")}
+                </p>
+                <div className="flex flex-wrap gap-1.5" data-testid="stop-routes">
+                  {stopInfo.routes.map((r) => {
+                    const active = previewedEtaKey === `${r.routeId}|`;
+                    return (
+                      <button
+                        key={r.routeId}
+                        type="button"
+                        onClick={() => previewEtaRoute(r.routeId, null)}
+                        data-testid="stop-route"
+                        aria-pressed={active}
+                        title={r.longName ?? r.shortName ?? r.routeId}
+                        className={`max-w-[12rem] truncate rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          active
+                            ? "border-emerald-500 bg-emerald-100 text-emerald-800"
+                            : "border-slate-300 text-slate-700 hover:border-blue-500 hover:text-blue-600"
+                        }`}
+                      >
+                        {r.shortName ?? r.longName ?? r.routeId}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {stopEtas.length > 0 && (

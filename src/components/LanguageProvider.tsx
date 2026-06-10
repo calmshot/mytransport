@@ -80,6 +80,10 @@ const DICT: Record<string, Entry> = {
   "stop.nextArrivals": { en: "next arrivals", ms: "ketibaan seterusnya" },
   "stop.clear": { en: "Clear stop", ms: "Tutup hentian" },
   "stop.openMaps": { en: "Open in Maps", ms: "Buka dalam Maps" },
+  "stop.routesHere": {
+    en: "Routes serving this stop",
+    ms: "Laluan di hentian ini",
+  },
   "stop.noArrivals": {
     en: "No scheduled arrivals found for this stop.",
     ms: "Tiada ketibaan berjadual ditemui untuk hentian ini.",
