@@ -113,6 +113,98 @@ function metersBetween(
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+type LngLat = { lng: number; lat: number };
+/** A drawn route's polyline plus cumulative metre distances, cached for tweening. */
+interface RoutePath {
+  pts: LngLat[];
+  cum: number[];
+}
+
+const VEH_ON_ROUTE_PERP_M = 80; // vehicle must be this close to follow the line
+
+/** Snap a point to a polyline; perpendicular distance + distance ALONG it. */
+function snapToPath(path: RoutePath, lng: number, lat: number) {
+  const { pts, cum } = path;
+  let best = { perp: Infinity, along: 0 };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const mLat = 111_320;
+    const mLon = 111_320 * Math.cos((a.lat * Math.PI) / 180);
+    const bx = (b.lng - a.lng) * mLon;
+    const by = (b.lat - a.lat) * mLat;
+    const px = (lng - a.lng) * mLon;
+    const py = (lat - a.lat) * mLat;
+    const len2 = bx * bx + by * by;
+    let t = len2 > 0 ? (px * bx + py * by) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const perp = Math.hypot(px - t * bx, py - t * by);
+    if (perp < best.perp) best = { perp, along: cum[i] + t * Math.sqrt(len2) };
+  }
+  return best;
+}
+
+/**
+ * Build the list of waypoints to glide through. If both endpoints lie on the
+ * drawn route and the move is forward along it, the path hugs the route's shape
+ * vertices between them; otherwise it's a straight segment.
+ */
+function buildTweenPath(
+  route: RoutePath | null,
+  fromLng: number,
+  fromLat: number,
+  toLng: number,
+  toLat: number,
+): [number, number][] {
+  const straight: [number, number][] = [
+    [fromLng, fromLat],
+    [toLng, toLat],
+  ];
+  if (!route || route.pts.length < 2) return straight;
+  const f = snapToPath(route, fromLng, fromLat);
+  const t = snapToPath(route, toLng, toLat);
+  if (f.perp > VEH_ON_ROUTE_PERP_M || t.perp > VEH_ON_ROUTE_PERP_M)
+    return straight;
+  if (t.along <= f.along) return straight; // backward / wrong direction / loop wrap
+  const mid: [number, number][] = [];
+  for (let i = 0; i < route.pts.length; i++) {
+    if (route.cum[i] > f.along && route.cum[i] < t.along) {
+      mid.push([route.pts[i].lng, route.pts[i].lat]);
+    }
+  }
+  return [[fromLng, fromLat], ...mid, [toLng, toLat]];
+}
+
+/** Cumulative metre distance to each point of a path. */
+function pathCum(path: [number, number][]): number[] {
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) {
+    cum[i] =
+      cum[i - 1] +
+      metersBetween(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+  }
+  return cum;
+}
+
+/** Position [lng,lat] at distance `d` along a path with cumulative lengths. */
+function posAlong(
+  path: [number, number][],
+  cum: number[],
+  d: number,
+): [number, number] {
+  const total = cum[cum.length - 1];
+  if (total <= 0) return path[0];
+  const dd = Math.max(0, Math.min(total, d));
+  let i = 0;
+  while (i < cum.length - 1 && cum[i + 1] < dd) i++;
+  const segLen = cum[i + 1] - cum[i];
+  const f = segLen > 0 ? (dd - cum[i]) / segLen : 0;
+  return [
+    path[i][0] + (path[i + 1][0] - path[i][0]) * f,
+    path[i][1] + (path[i + 1][1] - path[i][1]) * f,
+  ];
+}
+
 // White glyphs (Material Symbols paths) shown inside the coloured marker.
 const BUS_SVG =
   '<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM18 11H6V6h12v5z"/></svg>';
@@ -163,19 +255,19 @@ export default function TransitMap({
     Map<
       string,
       {
-        fromLng: number;
-        fromLat: number;
-        toLng: number;
-        toLat: number;
+        path: [number, number][];
+        cum: number[];
         start: number;
         dur: number;
       }
     >
   >(new Map());
   const rafRef = useRef<number | null>(null);
+  // The currently drawn route as a polyline (so markers can glide along it).
+  const routePathRef = useRef<RoutePath | null>(null);
 
-  // Start (if idle) the animation loop that eases each marker toward its latest
-  // GPS fix. Runs only while tweens are active, then stops itself.
+  // Start (if idle) the animation loop that eases each marker along its path to
+  // the latest GPS fix. Runs only while tweens are active, then stops itself.
   const ensureRaf = useCallback(() => {
     if (rafRef.current != null) return;
     const step = () => {
@@ -188,10 +280,8 @@ export default function TransitMap({
           continue;
         }
         const t = a.dur > 0 ? Math.min(1, (now - a.start) / a.dur) : 1;
-        marker.setLngLat([
-          a.fromLng + (a.toLng - a.fromLng) * t,
-          a.fromLat + (a.toLat - a.fromLat) * t,
-        ]);
+        const total = a.cum[a.cum.length - 1];
+        marker.setLngLat(posAlong(a.path, a.cum, t * total));
         if (t >= 1) anims.delete(id);
       }
       rafRef.current = anims.size ? requestAnimationFrame(step) : null;
@@ -225,11 +315,18 @@ export default function TransitMap({
             animsRef.current.delete(v.id);
             existing.setLngLat([v.lon, v.lat]); // snap (teleport or no-op)
           } else {
+            // Glide along the drawn route's shape when the vehicle is on it,
+            // otherwise straight between the two fixes.
+            const path = buildTweenPath(
+              routePathRef.current,
+              cur.lng,
+              cur.lat,
+              v.lon,
+              v.lat,
+            );
             animsRef.current.set(v.id, {
-              fromLng: cur.lng,
-              fromLat: cur.lat,
-              toLng: v.lon,
-              toLat: v.lat,
+              path,
+              cum: pathCum(path),
               start: performance.now(),
               dur: VEH_ANIM_MS,
             });
@@ -447,6 +544,16 @@ export default function TransitMap({
           coordinates: route.shape.map((p) => [p.lon, p.lat]),
         },
       });
+      // Cache the polyline (with cumulative lengths) so vehicle markers can
+      // glide along it between fixes instead of cutting straight across.
+      const pts = route.shape.map((p) => ({ lng: p.lon, lat: p.lat }));
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) {
+        cum[i] =
+          cum[i - 1] +
+          metersBetween(pts[i - 1].lng, pts[i - 1].lat, pts[i].lng, pts[i].lat);
+      }
+      routePathRef.current = { pts, cum };
       const lons = route.shape.map((p) => p.lon);
       const lats = route.shape.map((p) => p.lat);
       map.fitBounds(
@@ -458,6 +565,7 @@ export default function TransitMap({
       );
     } else {
       lineSrc.setData({ type: "FeatureCollection", features: [] });
+      routePathRef.current = null;
     }
 
     stopSrc.setData({
