@@ -239,6 +239,12 @@ export default function TransitExplorer() {
   const [q, setQ] = useState("");
   const [routeResults, setRouteResults] = useState<RouteResult[]>([]);
   const [stopResults, setStopResults] = useState<StopResult[]>([]);
+  // "Stops near me": geolocated nearest stops (each carries a distance in m).
+  const [nearby, setNearby] = useState<(StopResult & { distM: number })[]>([]);
+  const [nearbyState, setNearbyState] = useState<
+    "idle" | "locating" | "ready" | "error"
+  >("idle");
+  const [nearbyError, setNearbyError] = useState<string | null>(null);
   const [route, setRoute] = useState<RouteShape | null>(null);
   const [selectedStop, setSelectedStop] = useState<{
     lat: number;
@@ -377,6 +383,46 @@ export default function TransitExplorer() {
       }
       return next;
     });
+  }
+
+  // Ask the browser for the user's location and load the nearest stops.
+  function findNearby() {
+    if (!("geolocation" in navigator)) {
+      setNearbyState("error");
+      setNearbyError("Location isn't available on this device.");
+      return;
+    }
+    setNearbyState("locating");
+    setNearbyError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const res = await fetch(
+            `/api/stops/nearby?lat=${latitude}&lon=${longitude}`,
+          );
+          const data = await res.json();
+          const list = (data.stops ?? []) as (StopResult & {
+            distM: number;
+          })[];
+          setNearby(list);
+          setNearbyState("ready");
+          if (!list.length) {
+            setNearbyError("No stops found within 1.5 km of you.");
+          }
+        } catch {
+          setNearbyState("error");
+          setNearbyError("Couldn't load nearby stops. Please try again.");
+        }
+      },
+      () => {
+        setNearbyState("error");
+        setNearbyError(
+          "Location permission denied. Allow location to see nearby stops.",
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 15_000 },
+    );
   }
 
   useEffect(() => {
@@ -769,6 +815,90 @@ export default function TransitExplorer() {
           </div>
           {searching && (
             <p className="mt-1 text-xs text-slate-400">Searching…</p>
+          )}
+
+          {/* Stops near me — geolocated. Only offered on the empty home view so
+              it doesn't compete with active search results. */}
+          {q.trim().length < 2 && !searching && (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={findNearby}
+                disabled={nearbyState === "locating"}
+                data-testid="near-me"
+                className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:border-blue-500 hover:text-blue-600 disabled:opacity-60"
+              >
+                {nearbyState === "locating" ? (
+                  <>
+                    <Spinner /> Finding stops near you…
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true">📍</span> Stops near me
+                  </>
+                )}
+              </button>
+
+              {nearbyError && (
+                <p
+                  data-testid="near-me-error"
+                  className="mt-1 text-[11px] leading-relaxed text-slate-400"
+                >
+                  {nearbyError}
+                </p>
+              )}
+
+              {nearbyState === "ready" && nearby.length > 0 && (
+                <div className="mt-2">
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-400">
+                    Nearby stops
+                  </p>
+                  <ul className="space-y-1" data-testid="nearby">
+                    {nearby.map((s) => {
+                      const key = `stop:${s.feedKey}:${s.stopId}`;
+                      const loading = openingKey === key;
+                      return (
+                        <li
+                          key={key}
+                          className="flex items-center gap-1"
+                        >
+                          <button
+                            onClick={() => openStop(s)}
+                            disabled={!!openingKey}
+                            data-testid="nearby-item"
+                            className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                              openingKey && !loading ? "opacity-40" : ""
+                            }`}
+                          >
+                            <span className="min-w-0 flex-1 truncate">
+                              <span className="text-slate-900">
+                                {s.name ?? s.stopId}
+                              </span>
+                              <span className="block text-[11px] text-slate-400">
+                                {s.feedName}
+                              </span>
+                            </span>
+                            <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+                              {s.distM < 1000
+                                ? `${s.distM} m`
+                                : `${(s.distM / 1000).toFixed(1)} km`}
+                            </span>
+                            {loading && <Spinner />}
+                          </button>
+                          <StarButton
+                            active={favKeys.has(key)}
+                            onToggle={() =>
+                              toggleFav({ kind: "stop", item: s })
+                            }
+                            label={s.name ?? s.stopId}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
           )}
 
           {routeResults.length > 0 && (

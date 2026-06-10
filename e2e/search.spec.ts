@@ -305,6 +305,26 @@ test.describe("Search", () => {
     await expect(page.getByTestId("favourites")).toHaveCount(0);
   });
 
+  test("lists stops near the user's location", async ({ page, context }) => {
+    await context.grantPermissions(["geolocation"]);
+    await context.setGeolocation({ latitude: 3.134, longitude: 101.686 });
+
+    await page.getByTestId("near-me").click();
+
+    const nearby = page.getByTestId("nearby");
+    await expect(nearby).toBeVisible();
+    const items = nearby.getByTestId("nearby-item");
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText("KL SENTRAL");
+    await expect(items.first()).toContainText("120 m");
+
+    // Tapping a nearby stop opens its details.
+    await items.first().click();
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+  });
+
   test("the clear button empties the search box and results", async ({
     page,
   }) => {

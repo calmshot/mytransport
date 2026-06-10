@@ -153,6 +153,29 @@ const STOP_DETAIL = {
   ],
 };
 
+export const NEARBY_RESULT = {
+  stops: [
+    {
+      feedKey: "ktmb",
+      stopId: "19100",
+      name: "KL SENTRAL",
+      lat: 3.134167,
+      lon: 101.686111,
+      feedName: "KTMB (Rail)",
+      distM: 120,
+    },
+    {
+      feedKey: "prasarana-rapid-bus-kl",
+      stopId: "1001512",
+      name: "MUZIUM NEGARA",
+      lat: 3.1402,
+      lon: 101.6901,
+      feedName: "Rapid Bus KL",
+      distM: 850,
+    },
+  ],
+};
+
 function json(route: Route, body: unknown) {
   return route.fulfill({
     status: 200,
@@ -252,6 +275,10 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
     return json(route, ROUTE_DETAIL);
   });
   await page.route("**/api/stops/**", (route) => json(route, STOP_DETAIL));
+  // Nearby stops — registered after the broad stops glob so it takes precedence.
+  await page.route("**/api/stops/nearby**", (route) =>
+    json(route, NEARBY_RESULT),
+  );
   // ETA route registered last so it takes precedence over the broader stops glob.
   await page.route("**/api/stops/*/*/eta", (route) =>
     json(route, {
