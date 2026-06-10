@@ -130,13 +130,15 @@ function vehiclePopupHtml(
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const MALAYSIA_CENTER: [number, number] = [101.95, 4.2];
 
-// Glide a marker to each new GPS fix with a SHORT ease, so it promptly reflects
-// the freshest known position (feeling "live") instead of lagging a whole poll
-// behind. A long tween (≈ one poll) looks smooth but means the dot you see is
-// always ~one interval stale; we only ever have past fixes, so snapping close to
-// the latest one quickly is more truthful and responsive. Large jumps (first
-// appearance, GPS glitches, feed resets) are snapped instantly, not animated.
-const VEH_ANIM_MS = 1_200;
+// The data.gov.my feeds publish positions in bursts ~every 30s, so a vehicle's
+// new fix represents ~30s of travel at once. Rather than snapping to it (a big
+// visible "jump"), glide there over a duration matched to the real gap between
+// fixes for that vehicle — clamped so motion stays smooth without lagging too
+// far behind reality. Large jumps (first appearance, GPS glitches, feed resets)
+// are snapped instantly, not animated.
+const VEH_ANIM_MIN_MS = 800; // floor, for tiny nudges
+const VEH_ANIM_MAX_MS = 20_000; // cap, so the marker never trails > ~20s
+const VEH_ANIM_DEFAULT_MS = 15_000; // first move for a vehicle (gap unknown)
 const VEH_ANIM_MAX_M = 3_000;
 
 /** Rough great-circle distance in metres (good enough for the jump threshold). */
@@ -333,6 +335,9 @@ export default function TransitMap({
     >
   >(new Map());
   const rafRef = useRef<number | null>(null);
+  // Wall-clock time (performance.now) of the last position change we applied
+  // per vehicle, so we can size each tween to the real gap between fixes.
+  const lastFixAtRef = useRef<Map<string, number>>(new Map());
   // The currently drawn route as a polyline (so markers can glide along it).
   const routePathRef = useRef<RoutePath | null>(null);
 
@@ -381,6 +386,7 @@ export default function TransitMap({
           // Tween from the marker's currently displayed position to the new fix.
           const cur = existing.getLngLat();
           const dist = metersBetween(cur.lng, cur.lat, v.lon, v.lat);
+          const nowMs = performance.now();
           if (dist > VEH_ANIM_MAX_M || dist < 0.5) {
             animsRef.current.delete(v.id);
             existing.setLngLat([v.lon, v.lat]); // snap (teleport or no-op)
@@ -394,13 +400,22 @@ export default function TransitMap({
               v.lon,
               v.lat,
             );
+            // Size the glide to the real time since this vehicle's last fix, so
+            // it moves at roughly its true pace instead of snapping. Clamped.
+            const last = lastFixAtRef.current.get(v.id);
+            const gap = last != null ? nowMs - last : VEH_ANIM_DEFAULT_MS;
+            const dur = Math.min(
+              VEH_ANIM_MAX_MS,
+              Math.max(VEH_ANIM_MIN_MS, gap),
+            );
             animsRef.current.set(v.id, {
               path,
               cum: pathCum(path),
-              start: performance.now(),
-              dur: VEH_ANIM_MS,
+              start: nowMs,
+              dur,
             });
           }
+          lastFixAtRef.current.set(v.id, nowMs);
         }
         applyHeading(existing.getElement(), v.bearing, vt);
       } else {
@@ -459,6 +474,7 @@ export default function TransitMap({
           )
           .addTo(map);
         markers.set(v.id, marker);
+        lastFixAtRef.current.set(v.id, performance.now());
       }
     }
 
@@ -468,6 +484,7 @@ export default function TransitMap({
         markers.delete(id);
         byId.delete(id);
         animsRef.current.delete(id);
+        lastFixAtRef.current.delete(id);
       }
     }
 
@@ -600,6 +617,7 @@ export default function TransitMap({
     mapRef.current = map;
     const markers = markersRef.current;
     const anims = animsRef.current;
+    const lastFixAt = lastFixAtRef.current;
     return () => {
       map.remove();
       mapRef.current = null;
@@ -610,6 +628,7 @@ export default function TransitMap({
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
       anims.clear();
+      lastFixAt.clear();
     };
   }, [renderMarkers]);
 

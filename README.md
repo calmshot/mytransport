@@ -161,11 +161,13 @@ Per-feed data quirks worth knowing (all handled as best-effort):
 - **Skew-free "updated Xs ago"**: `/api/vehicles` returns `serverNow` so the
   client computes snapshot age from server timestamps only (immune to device
   clock skew), then advances it from the client receipt time.
-- **Marker animation**: markers ease to each new fix with a **short** tween
-  (~1.2s) so the dot reflects the freshest known position quickly rather than
-  lagging a whole poll behind (we only ever have past fixes). When a route is
-  drawn and the vehicle is on it, the tween follows the route polyline (either
-  travel direction); large jumps (>3 km) snap instead of gliding.
+- **Marker animation**: the feeds publish positions in **bursts ~every 30s**, so
+  a new fix represents ~30s of travel at once. Markers **glide** to each new fix
+  over a duration matched to the real gap since that vehicle's previous fix
+  (clamped ~0.8–20s) instead of snapping — this avoids a big visible "jump"
+  while keeping the dot close to live. When a route is drawn and the vehicle is
+  on it, the glide follows the route polyline (either travel direction); large
+  jumps (>3 km: first appearance, GPS glitches, feed resets) snap instead.
 - **Approximate ETAs are route-projected**: vehicle + stop are snapped onto the
   route shape and the remaining distance **along** the line is used (÷ speed).
   Loop/terminal stops appear on the shape more than once, so the stop is matched
