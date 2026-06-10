@@ -977,6 +977,67 @@ export default function TransitExplorer() {
           </div>
         </div>
 
+        {/* Feed selector — kept at the top so the visitor picks which network
+            to view before searching. */}
+        <div>
+          <label className="mb-1 block text-xs font-semibold uppercase text-slate-400">
+            {t("liveFeed")}
+          </label>
+          <select
+            value={activeFeed}
+            onChange={(e) => {
+              selectFeed(e.target.value, true);
+            }}
+            className="w-full rounded-md border border-slate-300 px-2 py-2 text-base md:text-sm"
+          >
+            {operators.map(([op, list]) => (
+              <optgroup key={op} label={op}>
+                {list.map((f) => (
+                  <option key={f.feedKey} value={f.feedKey}>
+                    {f.name}
+                    {f.hasRealtime ? "" : t("feed.scheduleOnly")}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          <div className="mt-2 text-xs text-slate-500">
+            {activeFeedDef?.hasRealtime ? (
+              <>
+                {vehicles.length === 1
+                  ? t("feed.vehiclesOne")
+                  : t("feed.vehiclesMany", { n: vehicles.length })}
+                {dataAgeMs != null && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    {t("feed.updatedAgo", {
+                      n: Math.max(0, Math.round(dataAgeMs / 1000)),
+                    })}
+                  </>
+                )}
+                {stale && dataAgeMs != null && dataAgeMs > 60_000 && (
+                  <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
+                    {t("feed.cached")}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>{t("feed.noRealtime")}</span>
+            )}
+          </div>
+
+          {activeFeedDef?.hasRealtime && (
+            <button
+              onClick={() => setArOpen(true)}
+              className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              {t("arView")}
+            </button>
+          )}
+        </div>
+
         {/* Search */}
         <div>
           <div className="relative">
@@ -1491,66 +1552,6 @@ export default function TransitExplorer() {
             </p>
           </div>
         )}
-
-        {/* Feed selector */}
-        <div>
-          <label className="mb-1 block text-xs font-semibold uppercase text-slate-400">
-            {t("liveFeed")}
-          </label>
-          <select
-            value={activeFeed}
-            onChange={(e) => {
-              selectFeed(e.target.value, true);
-            }}
-            className="w-full rounded-md border border-slate-300 px-2 py-2 text-base md:text-sm"
-          >
-            {operators.map(([op, list]) => (
-              <optgroup key={op} label={op}>
-                {list.map((f) => (
-                  <option key={f.feedKey} value={f.feedKey}>
-                    {f.name}
-                    {f.hasRealtime ? "" : t("feed.scheduleOnly")}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-
-          <div className="mt-2 text-xs text-slate-500">
-            {activeFeedDef?.hasRealtime ? (
-              <>
-                {vehicles.length === 1
-                  ? t("feed.vehiclesOne")
-                  : t("feed.vehiclesMany", { n: vehicles.length })}
-                {dataAgeMs != null && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    {t("feed.updatedAgo", {
-                      n: Math.max(0, Math.round(dataAgeMs / 1000)),
-                    })}
-                  </>
-                )}
-                {stale && dataAgeMs != null && dataAgeMs > 60_000 && (
-                  <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">
-                    {t("feed.cached")}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span>{t("feed.noRealtime")}</span>
-            )}
-          </div>
-
-          {activeFeedDef?.hasRealtime && (
-            <button
-              onClick={() => setArOpen(true)}
-              className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              {t("arView")}
-            </button>
-          )}
-        </div>
 
         <p className="mt-auto text-[11px] leading-relaxed text-slate-400">
           {t("attribution")}
