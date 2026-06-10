@@ -60,7 +60,12 @@ interface StopInfo {
   departures: StopDeparture[];
 }
 
-const POLL_MS = 30_000;
+// How often the client re-checks for a fresh snapshot. Kept below the server
+// cache TTL (25s) so a refreshed snapshot is picked up promptly (within one
+// poll) and a rate-limited/stale response recovers on the next poll instead of
+// lingering ~60s. This does NOT increase upstream calls — cache hits are cheap
+// and upstream fetches are gated by the cache TTL + the global rate limiter.
+const POLL_MS = 15_000;
 
 /** "HH:MM:SS" (GTFS, may exceed 24h) -> "HH:MM" with a "+1" day marker. */
 function fmtTime(t: string | null): string {
