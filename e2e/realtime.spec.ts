@@ -41,6 +41,23 @@ test.describe("Realtime vehicles", () => {
     await expect(page.locator(".veh-icon.veh-rail")).toHaveCount(0);
   });
 
+  test("shows a heading arrow only for vehicles with a real bearing", async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    // Both KTMB fixtures report a bearing (90, 180) -> both get an arrow.
+    await expect(page.locator(".veh-marker")).toHaveCount(
+      VEHICLES_BY_FEED["ktmb"].length,
+    );
+    await expect(page.locator(".veh-dir")).toHaveCount(2);
+
+    // Bus feed: 3 vehicles, but one (B003) has bearing 0 -> no arrow.
+    await page.locator("select").selectOption("prasarana-rapid-bus-kl");
+    await expect(page.locator(".veh-marker")).toHaveCount(3);
+    await expect(page.locator(".veh-dir")).toHaveCount(2);
+  });
+
   test("clicking a marker shows its popup", async ({ page }) => {
     await setupMocks(page);
     await page.goto("/");

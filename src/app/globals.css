@@ -48,6 +48,44 @@ body {
   background: #dc2626;
 }
 
+/* Heading arrow that orbits the marker, pointing in the travel direction.
+   Only added when the feed reports a real bearing. */
+.veh-dir {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform 0.6s linear;
+}
+.veh-dir::before {
+  /* white outline */
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5.5px solid transparent;
+  border-right: 5.5px solid transparent;
+  border-bottom: 9px solid #fff;
+}
+.veh-dir::after {
+  /* coloured arrow */
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid #16a34a;
+}
+.veh-dir.dir-rail::after {
+  border-bottom-color: #dc2626;
+}
+
 /* Selected-stop location pin */
 .stop-pin {
   width: 32px;

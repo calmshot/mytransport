@@ -251,6 +251,27 @@ function posAlong(
   ];
 }
 
+/** Show/hide and orient the marker's heading arrow. Only shown when the feed
+ *  reports a real bearing (some feeds, e.g. KTMB, always report 0 = unknown). */
+function applyHeading(
+  el: HTMLElement,
+  bearing: number | undefined,
+  vehicleType: "rail" | "bus",
+): void {
+  const has = bearing != null && bearing !== 0;
+  let dir = el.querySelector<HTMLDivElement>(".veh-dir");
+  if (!has) {
+    dir?.remove();
+    return;
+  }
+  if (!dir) {
+    dir = document.createElement("div");
+    el.appendChild(dir);
+  }
+  dir.className = `veh-dir${vehicleType === "rail" ? " dir-rail" : ""}`;
+  dir.style.transform = `rotate(${bearing}deg)`;
+}
+
 // White glyphs (Material Symbols paths) shown inside the coloured marker.
 const BUS_SVG =
   '<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM18 11H6V6h12v5z"/></svg>';
@@ -378,6 +399,7 @@ export default function TransitMap({
             });
           }
         }
+        applyHeading(existing.getElement(), v.bearing, vt);
       } else {
         const el = document.createElement("div");
         el.className = "veh-marker";
@@ -385,6 +407,7 @@ export default function TransitMap({
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
         el.appendChild(inner);
+        applyHeading(el, v.bearing, vt);
         el.addEventListener("click", () => {
           const current = vehByIdRef.current.get(v.id);
           if (!current) return;
