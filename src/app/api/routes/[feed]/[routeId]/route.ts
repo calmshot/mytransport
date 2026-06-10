@@ -17,13 +17,17 @@ export const dynamic = "force-dynamic";
  * corresponds to the static `route_short_name`/`route_long_name` (e.g. "T802",
  * "T155 Inbound"), so we fall back to matching those, stripping any trailing
  * "Inbound"/"Outbound" direction word.
+ *
+ * An optional `?shape=<shapeId>` selects a specific direction's shape (and that
+ * direction's ordered stops); otherwise a representative trip is used.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ feed: string; routeId: string }> },
 ) {
   const { feed: feedKey, routeId: rawRouteId } = await params;
   const routeId = decodeURIComponent(rawRouteId);
+  const wantShape = req.nextUrl.searchParams.get("shape");
   if (!getFeed(feedKey)) {
     return NextResponse.json({ error: "unknown feed" }, { status: 404 });
   }
@@ -66,10 +70,14 @@ export async function GET(
     .from(trips)
     .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, resolvedRouteId)));
 
-  // Pick a representative trip (longest by stop count is ideal; cheaply use the
-  // first that has a shape, else just the first).
+  // Pick a representative trip. When a specific shape is requested (a direction
+  // from the live-vehicle list), prefer a trip on that shape; otherwise the
+  // longest by stop count is ideal, cheaply use the first that has a shape.
   const repTrip =
-    routeTrips.find((t) => t.shapeId) ?? routeTrips[0] ?? null;
+    (wantShape && routeTrips.find((t) => t.shapeId === wantShape)) ||
+    routeTrips.find((t) => t.shapeId) ||
+    routeTrips[0] ||
+    null;
 
   // Shape polyline.
   let shape: { lat: number; lon: number }[] = [];

@@ -236,6 +236,8 @@ export async function GET(
     distM: number;
     etaMin: number;
     method: "route" | "line";
+    /** Shape the vehicle was matched to (lets the UI preview that direction). */
+    shapeId?: string;
   };
   const all: Eta[] = [];
 
@@ -273,6 +275,7 @@ export async function GET(
         distM: Math.round(bestAlong.remaining),
         etaMin: Math.max(1, Math.round(bestAlong.remaining / speed / 60)),
         method: "route",
+        shapeId: bestAlong.shapeId,
       });
       continue;
     }

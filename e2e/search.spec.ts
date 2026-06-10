@@ -121,7 +121,8 @@ test.describe("Search", () => {
   });
 
   test("two directions of one route preview independently", async ({ page }) => {
-    // Same route, two directions (the ETA endpoint dedupes per route+direction).
+    // Same route, two directions (the ETA endpoint dedupes per route+direction),
+    // each carrying its own shapeId so the preview can draw that direction.
     await page.route("**/api/stops/*/*/eta", (route) =>
       route.fulfill({
         status: 200,
@@ -130,8 +131,8 @@ test.describe("Search", () => {
           feedKey: "ktmb",
           stopId: "19100",
           etas: [
-            { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3 },
-            { routeId: "KTM1", label: "KTM1", headsign: "Batu Caves", vehicleId: "T009", distM: 1500, etaMin: 6 },
+            { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3, shapeId: "shp_south" },
+            { routeId: "KTM1", label: "KTM1", headsign: "Batu Caves", vehicleId: "T009", distM: 1500, etaMin: 6, shapeId: "shp_north" },
           ],
         }),
       }),
@@ -147,13 +148,16 @@ test.describe("Search", () => {
     const rows = page.getByTestId("eta-preview");
     await expect(rows).toHaveCount(2);
 
-    // Previewing one direction must NOT highlight the other (keyed by direction).
+    // Each direction requests its OWN shape, and only the tapped row highlights.
+    const southReq = page.waitForRequest(/\/api\/routes\/.+\?shape=shp_south/);
     await rows.first().click();
+    await southReq;
     await expect(rows.first()).toContainText("Showing route — tap to hide");
     await expect(rows.nth(1)).toContainText("View route");
 
-    // Switching to the other direction moves the highlight.
+    const northReq = page.waitForRequest(/\/api\/routes\/.+\?shape=shp_north/);
     await rows.nth(1).click();
+    await northReq;
     await expect(rows.nth(1)).toContainText("Showing route — tap to hide");
     await expect(rows.first()).toContainText("View route");
   });

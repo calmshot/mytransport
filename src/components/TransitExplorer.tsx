@@ -155,6 +155,7 @@ export default function TransitExplorer() {
       etaMin: number;
       distM: number;
       vehicleId?: string;
+      shapeId?: string | null;
     }[]
   >([]);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
@@ -368,7 +369,11 @@ export default function TransitExplorer() {
   // a route from search, this keeps the selected stop + its panel in place so
   // the user can compare arrivals while seeing where the vehicle is heading.
   // Tapping the already-previewed row again clears the preview.
-  async function previewEtaRoute(routeId: string, headsign: string | null) {
+  async function previewEtaRoute(
+    routeId: string,
+    headsign: string | null,
+    shapeId?: string | null,
+  ) {
     if (!activeFeed) return;
     const key = `${routeId}|${headsign ?? ""}`;
     if (previewedEtaKey === key) {
@@ -379,9 +384,11 @@ export default function TransitExplorer() {
     setPreviewedEtaKey(key);
     setMapLoading("Loading route…");
     try {
-      const res = await fetch(
-        `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(routeId)}`,
-      );
+      // A shape pins the exact direction; without one we draw a representative trip.
+      const url = shapeId
+        ? `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(routeId)}?shape=${encodeURIComponent(shapeId)}`
+        : `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(routeId)}`;
+      const res = await fetch(url);
       if (!res.ok) {
         flashRouteMsg(`Route "${routeId}" isn't in the schedule data yet.`);
         return;
@@ -667,7 +674,7 @@ export default function TransitExplorer() {
                         data-testid="eta-row"
                       >
                         <button
-                          onClick={() => previewEtaRoute(e.routeId, e.headsign ?? null)}
+                          onClick={() => previewEtaRoute(e.routeId, e.headsign ?? null, e.shapeId ?? null)}
                           data-testid="eta-preview"
                           aria-label={`Preview route ${e.label}${e.headsign ? ` toward ${e.headsign}` : ""} on the map`}
                           aria-pressed={active}

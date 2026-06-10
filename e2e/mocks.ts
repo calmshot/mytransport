@@ -256,7 +256,7 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
       feedKey: "ktmb",
       stopId: "19100",
       etas: opts.etasOverride ?? [
-        { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3 },
+        { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3, shapeId: "shp_KTM1_0" },
       ],
     }),
   );
