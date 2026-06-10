@@ -80,6 +80,33 @@ function secOfDay(t: string | null): number | null {
   return h * 3600 + (m || 0) * 60 + (s || 0);
 }
 
+/** Small inline loading spinner shown on a search result while it opens. */
+function Spinner() {
+  return (
+    <svg
+      className="h-4 w-4 shrink-0 animate-spin text-blue-600"
+      viewBox="0 0 24 24"
+      fill="none"
+      data-testid="result-spinner"
+      aria-hidden="true"
+    >
+      <circle
+        className="opacity-20"
+        cx="12"
+        cy="12"
+        r="10"
+        stroke="currentColor"
+        strokeWidth="4"
+      />
+      <path
+        className="opacity-90"
+        fill="currentColor"
+        d="M12 2a10 10 0 0 1 10 10h-4a6 6 0 0 0-6-6V2z"
+      />
+    </svg>
+  );
+}
+
 export default function TransitExplorer() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [activeFeed, setActiveFeed] = useState<string>("");
@@ -112,6 +139,12 @@ export default function TransitExplorer() {
   >([]);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  // Key of the search result currently being opened ("route:feed:id" or
+  // "stop:feed:id"), so we can show a spinner on the clicked row.
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  // Label of what's loading from a map click (vehicle route / stop), shown as
+  // a pill over the map. null = nothing loading.
+  const [mapLoading, setMapLoading] = useState<string | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -223,23 +256,37 @@ export default function TransitExplorer() {
   }
 
   async function openRoute(r: RouteResult) {
+    const key = `route:${r.feedKey}:${r.routeId}`;
+    setOpeningKey(key);
     selectFeed(r.feedKey);
     setSelectedStop(null);
     setStopInfo(null);
-    const res = await fetch(
-      `/api/routes/${encodeURIComponent(r.feedKey)}/${encodeURIComponent(r.routeId)}`,
-    );
-    const data = await res.json();
-    setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+    try {
+      const res = await fetch(
+        `/api/routes/${encodeURIComponent(r.feedKey)}/${encodeURIComponent(r.routeId)}`,
+      );
+      const data = await res.json();
+      setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+    } catch {
+      flashRouteMsg("Couldn't load that route. Please try again.");
+    } finally {
+      setOpeningKey((cur) => (cur === key ? null : cur));
+    }
   }
 
   async function openStop(s: StopResult) {
+    const key = `stop:${s.feedKey}:${s.stopId}`;
+    setOpeningKey(key);
     selectFeed(s.feedKey);
     if (s.lat != null && s.lon != null) {
       setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
       setFlyTo([s.lon, s.lat]);
     }
-    await loadStopInfo(s.feedKey, s.stopId);
+    try {
+      await loadStopInfo(s.feedKey, s.stopId);
+    } finally {
+      setOpeningKey((cur) => (cur === key ? null : cur));
+    }
   }
 
   // Clicking a vehicle marker draws that vehicle's route on the map.
@@ -247,6 +294,7 @@ export default function TransitExplorer() {
     if (!v.routeId || !activeFeed) return;
     setSelectedStop(null);
     setStopInfo(null);
+    setMapLoading("Loading route…");
     try {
       const res = await fetch(
         `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(v.routeId)}`,
@@ -262,6 +310,8 @@ export default function TransitExplorer() {
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
     } catch {
       flashRouteMsg("Couldn't load that route. Please try again.");
+    } finally {
+      setMapLoading(null);
     }
   }
 
@@ -279,7 +329,12 @@ export default function TransitExplorer() {
   }) {
     setSelectedStop({ lat: s.lat, lon: s.lon, name: s.name });
     if (!activeFeed) return;
-    await loadStopInfo(activeFeed, s.stopId);
+    setMapLoading("Loading stop…");
+    try {
+      await loadStopInfo(activeFeed, s.stopId);
+    } finally {
+      setMapLoading(null);
+    }
   }
 
   // Fetch a stop's details (incl. scheduled arrivals) and record when, so the
@@ -407,22 +462,34 @@ export default function TransitExplorer() {
                 Routes
               </p>
               <ul className="space-y-1">
-                {routeResults.map((r) => (
-                  <li key={`${r.feedKey}:${r.routeId}`}>
-                    <button
-                      onClick={() => openRoute(r)}
-                      className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
-                    >
-                      <span className="font-medium text-slate-900">
-                        {r.shortName ?? r.routeId}
-                      </span>{" "}
-                      <span className="text-slate-500">{r.longName}</span>
-                      <span className="block text-[11px] text-slate-400">
-                        {r.feedName}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                {routeResults.map((r) => {
+                  const key = `route:${r.feedKey}:${r.routeId}`;
+                  const loading = openingKey === key;
+                  return (
+                    <li key={`${r.feedKey}:${r.routeId}`}>
+                      <button
+                        onClick={() => openRoute(r)}
+                        disabled={!!openingKey}
+                        aria-busy={loading}
+                        data-testid="route-result"
+                        className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                          openingKey && !loading ? "opacity-40" : ""
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="font-medium text-slate-900">
+                            {r.shortName ?? r.routeId}
+                          </span>{" "}
+                          <span className="text-slate-500">{r.longName}</span>
+                          <span className="block text-[11px] text-slate-400">
+                            {loading ? "Loading route…" : r.feedName}
+                          </span>
+                        </span>
+                        {loading && <Spinner />}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -433,19 +500,33 @@ export default function TransitExplorer() {
                 Stops
               </p>
               <ul className="space-y-1">
-                {stopResults.map((s) => (
-                  <li key={`${s.feedKey}:${s.stopId}`}>
-                    <button
-                      onClick={() => openStop(s)}
-                      className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
-                    >
-                      <span className="text-slate-900">{s.name ?? s.stopId}</span>
-                      <span className="block text-[11px] text-slate-400">
-                        {s.feedName}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                {stopResults.map((s) => {
+                  const key = `stop:${s.feedKey}:${s.stopId}`;
+                  const loading = openingKey === key;
+                  return (
+                    <li key={`${s.feedKey}:${s.stopId}`}>
+                      <button
+                        onClick={() => openStop(s)}
+                        disabled={!!openingKey}
+                        aria-busy={loading}
+                        data-testid="stop-result"
+                        className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                          openingKey && !loading ? "opacity-40" : ""
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="text-slate-900">
+                            {s.name ?? s.stopId}
+                          </span>
+                          <span className="block text-[11px] text-slate-400">
+                            {loading ? "Loading arrivals…" : s.feedName}
+                          </span>
+                        </span>
+                        {loading && <Spinner />}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -668,6 +749,16 @@ export default function TransitExplorer() {
         >
           ?
         </button>
+        {mapLoading && (
+          <div
+            data-testid="map-loading"
+            aria-live="polite"
+            className="pointer-events-none absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700 shadow-lg ring-1 ring-black/10"
+          >
+            <Spinner />
+            {mapLoading}
+          </div>
+        )}
         {routeMsg && (
           <div
             data-testid="route-msg"

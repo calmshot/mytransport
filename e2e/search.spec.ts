@@ -98,4 +98,35 @@ test.describe("Search", () => {
     await input.fill("");
     await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
   });
+
+  test("shows a loading spinner on the clicked result while it opens", async ({
+    page,
+  }) => {
+    // Delay the route-detail response so the transient loading state is
+    // observable (registered after setupMocks, so it takes precedence).
+    await page.route("**/api/routes/**", async (route) => {
+      await new Promise((r) => setTimeout(r, 700));
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ shape: [], stops: [] }),
+      });
+    });
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    const btn = page.getByTestId("route-result").first();
+    await expect(btn).toBeVisible();
+
+    await btn.click();
+
+    // Immediate feedback: spinner + busy state + loading label.
+    await expect(page.getByTestId("result-spinner")).toBeVisible();
+    await expect(btn).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByText("Loading route…")).toBeVisible();
+
+    // Once loaded, the spinner disappears.
+    await expect(page.getByTestId("result-spinner")).toHaveCount(0);
+    await expect(btn).toHaveAttribute("aria-busy", "false");
+  });
 });

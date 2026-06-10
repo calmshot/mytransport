@@ -63,6 +63,32 @@ test.describe("Realtime vehicles", () => {
     await routeReq;
   });
 
+  test("shows a loading pill while a clicked vehicle's route loads", async ({
+    page,
+  }) => {
+    await setupMocks(page);
+    // Delay the route detail so the loading state is observable.
+    await page.route("**/api/routes/**", async (route) => {
+      await new Promise((r) => setTimeout(r, 700));
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ shape: [], stops: [] }),
+      });
+    });
+    await page.goto("/");
+    await expect(page.locator(".veh-marker").first()).toBeVisible();
+
+    await page.locator(".veh-marker").first().click();
+
+    const pill = page.getByTestId("map-loading");
+    await expect(pill).toBeVisible();
+    await expect(pill).toContainText("Loading route…");
+
+    // Clears once the route resolves.
+    await expect(pill).toHaveCount(0);
+  });
+
   test("shows a message when a vehicle's route isn't in the data", async ({
     page,
   }) => {
