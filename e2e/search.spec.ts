@@ -162,6 +162,50 @@ test.describe("Search", () => {
     await expect(rows.first()).toContainText("View route");
   });
 
+  test("departure rows show the route code, not the internal route_id", async ({
+    page,
+  }) => {
+    // Mimic the MRT-feeder feed: short_name is null and the human route code
+    // ("T567") lives in long_name, while route_id is a long internal number.
+    // Override only the stop-detail path (one id segment) so the .../eta mock
+    // (two segments) still applies.
+    await page.route("**/api/stops/ktmb/*", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          feedKey: "ktmb",
+          feedName: "KTMB (Rail)",
+          stop: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.1342, lon: 101.6861 },
+          now: "12:00:00",
+          serviceFiltered: true,
+          routes: [{ feedKey: "ktmb", routeId: "30000168", shortName: null, longName: "T567", type: 3, color: null }],
+          departures: [
+            {
+              tripId: "tx",
+              arrival: "12:30:00",
+              departure: "12:30:00",
+              routeId: "30000168",
+              headsign: "MRT UPM - TAMAN SRI SERDANG",
+              route: { feedKey: "ktmb", routeId: "30000168", shortName: null, longName: "T567", type: 3, color: null },
+            },
+          ],
+        }),
+      }),
+    );
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+
+    const row = page.getByTestId("departure-row").first();
+    await expect(row).toContainText("T567");
+    await expect(row).not.toContainText("30000168");
+  });
+
   test("clearing the query removes results", async ({ page }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");

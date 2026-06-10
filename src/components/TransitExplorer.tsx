@@ -737,7 +737,7 @@ export default function TransitExplorer() {
                     >
                       <span className="min-w-0 truncate">
                         <span className="font-medium text-slate-900">
-                          {d.route?.shortName ?? d.routeId}
+                          {d.route?.shortName ?? d.route?.longName ?? d.routeId}
                         </span>
                         {d.headsign && (
                           <span className="text-slate-500"> {d.headsign}</span>
