@@ -172,7 +172,7 @@ function StarButton({
       aria-label={active ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
       title={active ? "Remove from favourites" : "Add to favourites"}
       data-testid="fav-toggle"
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-base transition-colors hover:bg-amber-50 ${
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg transition-colors hover:bg-amber-50 md:h-8 md:w-8 md:text-base ${
         active ? "text-amber-500" : "text-slate-300 hover:text-amber-400"
       }`}
     >
@@ -210,7 +210,7 @@ function SavedItemRow({
         onClick={onOpen}
         disabled={disabled}
         data-testid={testid}
-        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2.5 text-left text-sm transition-opacity hover:bg-slate-100 md:py-1.5 ${
           disabled && !loading ? "opacity-40" : ""
         }`}
       >
@@ -252,7 +252,7 @@ function SectionHeader({
         onClick={onToggle}
         aria-expanded={!collapsed}
         data-testid={testid}
-        className="flex items-center gap-1 text-xs font-semibold uppercase text-slate-400 hover:text-slate-600"
+        className="-my-1 flex items-center gap-1.5 py-1 text-xs font-semibold uppercase text-slate-400 hover:text-slate-600"
       >
         <span aria-hidden="true" className="text-[9px] leading-none">
           {collapsed ? "▸" : "▾"}
@@ -930,7 +930,7 @@ export default function TransitExplorer() {
   return (
     <div className="flex h-screen flex-col-reverse md:flex-row">
       {/* Sidebar */}
-      <aside className="flex w-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-slate-200 bg-white p-4 md:w-96 md:flex-none md:border-t-0 md:border-r">
+      <aside className="flex w-full min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:w-96 md:flex-none md:border-t-0 md:border-r md:pb-4">
         <div>
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -948,7 +948,7 @@ export default function TransitExplorer() {
                   aria-label={t("share.aria")}
                   title={t("share.aria")}
                   data-testid="share-link"
-                  className="flex h-8 items-center gap-1 rounded-full border border-slate-300 px-2.5 text-xs font-medium text-slate-600 hover:border-blue-500 hover:text-blue-600"
+                  className="flex h-10 items-center gap-1 rounded-full border border-slate-300 px-3 text-xs font-medium text-slate-600 hover:border-blue-500 hover:text-blue-600 md:h-8 md:px-2.5"
                 >
                   <span aria-hidden="true">{linkCopied ? "✓" : "🔗"}</span>
                   {linkCopied ? t("copied") : t("share")}
@@ -959,7 +959,7 @@ export default function TransitExplorer() {
                 aria-label={t("guide.aria")}
                 title={t("guide.title")}
                 data-testid="open-guide"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-300 text-base font-semibold text-slate-600 hover:border-blue-500 hover:text-blue-600 md:h-8 md:w-8 md:text-sm"
               >
                 ?
               </button>
@@ -1038,7 +1038,7 @@ export default function TransitExplorer() {
               // text-base (16px) on mobile prevents iOS Safari from auto-zooming
               // on focus; shrink back to text-sm on desktop. Extra right padding
               // leaves room for the clear button.
-              className="w-full rounded-md border border-slate-300 px-3 py-2 pr-9 text-base outline-none focus:border-blue-500 md:text-sm"
+              className="w-full rounded-md border border-slate-300 px-3 py-2.5 pr-11 text-base outline-none focus:border-blue-500 md:py-2 md:pr-9 md:text-sm"
             />
             {q && (
               <button
@@ -1046,7 +1046,7 @@ export default function TransitExplorer() {
                 onClick={() => setQ("")}
                 aria-label={t("search.clear")}
                 data-testid="clear-search"
-                className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:h-7 md:w-7"
               >
                 ✕
               </button>
@@ -1164,7 +1164,7 @@ export default function TransitExplorer() {
                         disabled={!!openingKey}
                         aria-busy={loading}
                         data-testid="route-result"
-                        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2.5 text-left text-sm transition-opacity hover:bg-slate-100 md:py-1.5 ${
                           openingKey && !loading ? "opacity-40" : ""
                         }`}
                       >
@@ -1210,7 +1210,7 @@ export default function TransitExplorer() {
                         disabled={!!openingKey}
                         aria-busy={loading}
                         data-testid="stop-result"
-                        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-opacity hover:bg-slate-100 ${
+                        className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2.5 text-left text-sm transition-opacity hover:bg-slate-100 md:py-1.5 ${
                           openingKey && !loading ? "opacity-40" : ""
                         }`}
                       >
@@ -1285,7 +1285,7 @@ export default function TransitExplorer() {
                       <button
                         onClick={clearRecents}
                         data-testid="clear-recents"
-                        className="text-[11px] text-slate-400 hover:text-slate-700"
+                        className="-m-1 p-1 text-[11px] text-slate-400 hover:text-slate-700"
                       >
                         {t("clear")}
                       </button>
@@ -1371,7 +1371,7 @@ export default function TransitExplorer() {
                     setSelectedStop(null);
                   }}
                   aria-label={t("stop.clear")}
-                  className="text-xs text-slate-400 hover:text-slate-700"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:h-8 md:w-8"
                 >
                   ✕
                 </button>
@@ -1413,7 +1413,7 @@ export default function TransitExplorer() {
                         data-testid="stop-route"
                         aria-pressed={active}
                         title={r.longName ?? r.shortName ?? r.routeId}
-                        className={`max-w-[12rem] truncate rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        className={`max-w-[12rem] truncate rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                           active
                             ? "border-emerald-500 bg-emerald-100 text-emerald-800"
                             : "border-slate-300 text-slate-700 hover:border-blue-500 hover:text-blue-600"
@@ -1446,7 +1446,7 @@ export default function TransitExplorer() {
                           data-testid="eta-preview"
                           aria-label={`Preview route ${e.label}${e.headsign ? ` toward ${e.headsign}` : ""} on the map`}
                           aria-pressed={active}
-                          className={`flex w-full items-start justify-between gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-emerald-100 ${
+                          className={`flex w-full items-start justify-between gap-2 rounded px-1.5 py-2 text-left text-sm hover:bg-emerald-100 md:py-1 ${
                             active ? "bg-emerald-100 ring-1 ring-emerald-400" : ""
                           }`}
                         >
@@ -1568,7 +1568,7 @@ export default function TransitExplorer() {
           aria-label={t("guide.aria")}
           title={t("guide.title")}
           data-testid="open-guide-map"
-          className="absolute left-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-base font-bold text-blue-600 shadow-md ring-1 ring-black/10 hover:bg-blue-50 md:hidden"
+          className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-base font-bold text-blue-600 shadow-md ring-1 ring-black/10 hover:bg-blue-50 md:hidden"
         >
           ?
         </button>

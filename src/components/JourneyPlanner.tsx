@@ -93,7 +93,7 @@ function StopPicker({
             setResults([]);
           }}
           aria-label={t("journey.remove")}
-          className="shrink-0 text-slate-400 hover:text-slate-700"
+          className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
         >
           ✕
         </button>
@@ -108,7 +108,7 @@ function StopPicker({
         onChange={(e) => setQ(e.target.value)}
         placeholder={placeholder}
         data-testid={`${testid}-input`}
-        className="w-full rounded-md border border-slate-300 px-3 py-2 text-base outline-none focus:border-blue-500 md:text-sm"
+        className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-blue-500 md:py-2 md:text-sm"
       />
       {results.length > 0 && (
         <ul
@@ -124,7 +124,7 @@ function StopPicker({
                   setResults([]);
                   setQ("");
                 }}
-                className="flex w-full flex-col px-3 py-1.5 text-left text-sm hover:bg-slate-100"
+                className="flex w-full flex-col px-3 py-2.5 text-left text-sm hover:bg-slate-100 md:py-1.5"
               >
                 <span className="truncate text-slate-900">
                   {s.name ?? s.stopId}
@@ -236,7 +236,7 @@ export default function JourneyPlanner({
               disabled={!from && !to}
               aria-label={t("journey.swap")}
               title={t("journey.swap")}
-              className="rounded-full px-2 text-slate-400 hover:text-blue-600 disabled:opacity-30"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-30"
             >
               ⇅
             </button>
@@ -296,7 +296,7 @@ export default function JourneyPlanner({
                           )
                         }
                         data-testid="journey-result"
-                        className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-slate-100"
+                        className="flex w-full items-center justify-between gap-2 rounded px-2 py-2.5 text-left text-sm hover:bg-slate-100 md:py-1.5"
                       >
                         <span className="min-w-0">
                           <span className="font-medium text-slate-900">
