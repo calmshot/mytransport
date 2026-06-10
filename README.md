@@ -37,6 +37,9 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
   (`public/sw.js`) for offline-lite: static assets are cached
   stale-while-revalidate and navigations fall back to a bilingual `/offline`
   page (API/realtime is never cached). SW registers in production only.
+- **Journey planner** — a direct ("one-seat ride") trip finder: pick an origin
+  and destination and see trips that serve both stops in order, with departure/
+  arrival times and travel duration (today's service applied). No transfers.
 - **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 
 ## How it works (and why)
@@ -226,6 +229,7 @@ clear button, geolocation, AR view, and responsive layout.
 | `GET /api/stops/:feed/:stopId` | Stop metadata, serving routes, scheduled departures (today's service) |
 | `GET /api/stops/:feed/:stopId/eta` | Approximate live ETAs, projected **along the route shape** (`method: "route" \| "line"`, with `shapeId`) |
 | `GET /api/stops/nearby?lat=&lon=&radius=&feed=` | Stops closest to a point, sorted by distance (bounding-box prefilter + exact haversine; each row carries `distM`). Powers "Stops near me". |
+| `GET /api/journey?feed=&from=&to=` | Direct (no-transfer) trips serving both stops in order, with departure/arrival times and `durationMin` (today's service applied). Powers the journey planner. |
 | `GET /api/vehicles?feed=` | Cached, decoded realtime positions (`vehicles`, `fetchedAt`, `serverNow`, `stale`) |
 | `GET /api/vehicles/next-stop?feed=&lat=&lon=&routeId=&tripId=&bearing=&spd=` | Next stop + (possibly inferred) `route` `{ label, kind, inferred }` for one vehicle |
 

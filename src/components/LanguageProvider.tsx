@@ -199,6 +199,37 @@ const DICT: Record<string, Entry> = {
     en: "On your phone, open AR View and point your camera around you to see nearby buses or trains overlaid on the real world.",
     ms: "Pada telefon anda, buka Paparan AR dan halakan kamera di sekeliling untuk melihat bas atau kereta api berhampiran ditindih pada dunia sebenar.",
   },
+
+  // Journey planner (direct trips).
+  "journey.toggle": { en: "Plan a trip", ms: "Rancang perjalanan" },
+  "journey.from": { en: "From", ms: "Dari" },
+  "journey.to": { en: "To", ms: "Ke" },
+  "journey.fromPlaceholder": { en: "Origin stop", ms: "Hentian asal" },
+  "journey.toPlaceholder": { en: "Destination stop", ms: "Hentian destinasi" },
+  "journey.swap": {
+    en: "Swap origin and destination",
+    ms: "Tukar asal dan destinasi",
+  },
+  "journey.find": { en: "Find direct trips", ms: "Cari perjalanan terus" },
+  "journey.searching": { en: "Finding trips…", ms: "Mencari perjalanan…" },
+  "journey.none": {
+    en: "No direct trips found between these stops.",
+    ms: "Tiada perjalanan terus ditemui antara hentian ini.",
+  },
+  "journey.error": {
+    en: "Couldn't plan that trip. Please try again.",
+    ms: "Gagal merancang perjalanan itu. Sila cuba lagi.",
+  },
+  "journey.differentFeed": {
+    en: "Pick two stops from the same network.",
+    ms: "Pilih dua hentian dari rangkaian yang sama.",
+  },
+  "journey.directNote": {
+    en: "Direct trips only — no transfers. Times are scheduled.",
+    ms: "Perjalanan terus sahaja — tanpa pertukaran. Masa adalah berjadual.",
+  },
+  "journey.min": { en: "{n} min", ms: "{n} min" },
+  "journey.remove": { en: "Remove", ms: "Buang" },
 };
 
 function format(str: string, vars?: Record<string, string | number>): string {

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import type { RouteShape, VehicleInfo } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
 import { useLang } from "@/components/LanguageProvider";
+import JourneyPlanner from "@/components/JourneyPlanner";
 
 const TransitMap = dynamic(() => import("@/components/TransitMap"), {
   ssr: false,
@@ -1197,6 +1198,13 @@ export default function TransitExplorer() {
             </div>
           )}
         </div>
+
+        {/* Journey planner: direct (one-seat) trips between two stops. */}
+        <JourneyPlanner
+          onShowRoute={(feedKey, routeId, shortName, longName) =>
+            openRoute({ feedKey, routeId, shortName, longName, feedName: "" })
+          }
+        />
 
         {/* Selected stop: scheduled departures */}
         {stopInfo && (

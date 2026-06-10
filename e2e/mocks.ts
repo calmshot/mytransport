@@ -108,6 +108,14 @@ export const SEARCH_RESULT = {
       lon: 101.685557,
       feedName: "Rapid Bus KL",
     },
+    {
+      feedKey: "ktmb",
+      stopId: "19101",
+      name: "BANK NEGARA",
+      lat: 3.155,
+      lon: 101.693,
+      feedName: "KTMB (Rail)",
+    },
   ],
 };
 
@@ -172,6 +180,35 @@ export const NEARBY_RESULT = {
       lon: 101.6901,
       feedName: "Rapid Bus KL",
       distM: 850,
+    },
+  ],
+};
+
+const JOURNEY_RESULT = {
+  feedKey: "ktmb",
+  feedName: "KTMB (Rail)",
+  now: "12:00:00",
+  serviceFiltered: true,
+  from: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.134167, lon: 101.686111 },
+  to: { feedKey: "ktmb", stopId: "19101", name: "BANK NEGARA", lat: 3.155, lon: 101.693 },
+  connections: [
+    {
+      tripId: "t1",
+      routeId: "KTM1",
+      headsign: "Batu Caves",
+      depA: "12:15:00",
+      arrB: "12:23:00",
+      durationMin: 8,
+      route: { shortName: "KTM1", longName: "Seremban Line" },
+    },
+    {
+      tripId: "t2",
+      routeId: "KTM1",
+      headsign: "Batu Caves",
+      depA: "12:45:00",
+      arrB: "12:53:00",
+      durationMin: 8,
+      route: { shortName: "KTM1", longName: "Seremban Line" },
     },
   ],
 };
@@ -260,8 +297,17 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
     const url = new URL(route.request().url());
     const q = (url.searchParams.get("q") ?? "").trim();
     if (q.length < 2) return json(route, { routes: [], stops: [] });
-    return json(route, SEARCH_RESULT);
+    // Honour an optional feed scope (used by the journey planner's pickers).
+    const feed = url.searchParams.get("feed");
+    if (!feed) return json(route, SEARCH_RESULT);
+    return json(route, {
+      routes: SEARCH_RESULT.routes.filter((r) => r.feedKey === feed),
+      stops: SEARCH_RESULT.stops.filter((s) => s.feedKey === feed),
+    });
   });
+
+  // Journey planner (direct trips).
+  await page.route("**/api/journey**", (route) => json(route, JOURNEY_RESULT));
 
   // Route + stop details.
   await page.route("**/api/routes/**", (route) => {
