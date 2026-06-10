@@ -248,6 +248,22 @@ test.describe("Search", () => {
     await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
   });
 
+  test("the clear button empties the search box and results", async ({
+    page,
+  }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    // No clear button until there's text.
+    await expect(page.getByTestId("clear-search")).toHaveCount(0);
+
+    await input.fill("kl sentral");
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+
+    await page.getByTestId("clear-search").click();
+    await expect(input).toHaveValue("");
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
+    await expect(page.getByTestId("clear-search")).toHaveCount(0);
+  });
+
   test("shows a loading spinner on the clicked result while it opens", async ({
     page,
   }) => {

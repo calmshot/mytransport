@@ -544,14 +544,28 @@ export default function TransitExplorer() {
 
         {/* Search */}
         <div>
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search routes or stops…"
-            // text-base (16px) on mobile prevents iOS Safari from auto-zooming
-            // on focus; shrink back to text-sm on desktop.
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-base outline-none focus:border-blue-500 md:text-sm"
-          />
+          <div className="relative">
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search routes or stops…"
+              // text-base (16px) on mobile prevents iOS Safari from auto-zooming
+              // on focus; shrink back to text-sm on desktop. Extra right padding
+              // leaves room for the clear button.
+              className="w-full rounded-md border border-slate-300 px-3 py-2 pr-9 text-base outline-none focus:border-blue-500 md:text-sm"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Clear search"
+                data-testid="clear-search"
+                className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                ✕
+              </button>
+            )}
+          </div>
           {searching && (
             <p className="mt-1 text-xs text-slate-400">Searching…</p>
           )}
