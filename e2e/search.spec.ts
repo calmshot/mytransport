@@ -90,6 +90,32 @@ test.describe("Search", () => {
     await expect(page.getByTestId("departure-row")).toHaveCount(0);
   });
 
+  test("previewing a live vehicle's route from a stop draws it on the map", async ({
+    page,
+  }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page
+      .getByRole("button", { name: /KL SENTRAL/ })
+      .first()
+      .click();
+
+    // Live approaching-vehicle row is tappable to preview its route.
+    const preview = page.getByTestId("eta-preview").first();
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText("View route");
+
+    const routeReq = page.waitForRequest(/\/api\/routes\/.+/);
+    await preview.click();
+    await routeReq;
+
+    // Row reflects that its route is now shown, and the stop panel stays open.
+    await expect(preview).toContainText("Showing route on map");
+    await expect(
+      page.getByRole("heading", { name: "KL SENTRAL" }),
+    ).toBeVisible();
+  });
+
   test("clearing the query removes results", async ({ page }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");

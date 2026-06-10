@@ -107,6 +107,26 @@ function Spinner() {
   );
 }
 
+/** Small route/branch icon hinting that a live-vehicle row previews its route. */
+function RouteIcon() {
+  return (
+    <svg
+      className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="6" cy="19" r="2.5" />
+      <circle cx="18" cy="5" r="2.5" />
+      <path d="M8.5 19H14a4 4 0 0 0 0-8H10a4 4 0 0 1 0-8h5.5" />
+    </svg>
+  );
+}
+
 export default function TransitExplorer() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [activeFeed, setActiveFeed] = useState<string>("");
@@ -145,6 +165,8 @@ export default function TransitExplorer() {
   // Label of what's loading from a map click (vehicle route / stop), shown as
   // a pill over the map. null = nothing loading.
   const [mapLoading, setMapLoading] = useState<string | null>(null);
+  // routeId currently previewed from a stop's live-vehicle list (for highlight).
+  const [previewedRouteId, setPreviewedRouteId] = useState<string | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -340,6 +362,31 @@ export default function TransitExplorer() {
     setTimeout(() => setRouteMsg((cur) => (cur === msg ? null : cur)), 4000);
   }
 
+  // Preview a route on the map from a stop's live-vehicle list. Unlike opening
+  // a route from search, this keeps the selected stop + its panel in place so
+  // the user can compare arrivals while seeing where the vehicle is heading.
+  async function previewEtaRoute(routeId: string) {
+    if (!activeFeed) return;
+    setPreviewedRouteId(routeId);
+    setMapLoading("Loading route…");
+    try {
+      const res = await fetch(
+        `/api/routes/${encodeURIComponent(activeFeed)}/${encodeURIComponent(routeId)}`,
+      );
+      if (!res.ok) {
+        flashRouteMsg(`Route "${routeId}" isn't in the schedule data yet.`);
+        return;
+      }
+      const data = await res.json();
+      setRouteMsg(null);
+      setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+    } catch {
+      flashRouteMsg("Couldn't load that route. Please try again.");
+    } finally {
+      setMapLoading(null);
+    }
+  }
+
   // Clicking a stop on a drawn route opens its details (keeps the route shown).
   async function openRouteStop(s: {
     stopId: string;
@@ -361,6 +408,7 @@ export default function TransitExplorer() {
   // arrival countdowns can advance live.
   async function loadStopInfo(feedKey: string, stopId: string) {
     setStopEtas([]); // clear any previous stop's live ETAs
+    setPreviewedRouteId(null); // reset any route preview from a prior stop
     try {
       const res = await fetch(
         `/api/stops/${encodeURIComponent(feedKey)}/${encodeURIComponent(stopId)}`,
@@ -598,38 +646,56 @@ export default function TransitExplorer() {
             {stopEtas.length > 0 && (
               <div className="mt-2 rounded bg-emerald-50 p-2">
                 <p className="mb-1 text-[11px] font-semibold uppercase text-emerald-700">
-                  Live · approaching now (approx)
+                  Live · approaching — tap to preview route
                 </p>
                 <ul className="space-y-1">
-                  {stopEtas.map((e) => (
-                    <li
-                      key={`${e.routeId}:${e.headsign ?? ""}:${e.vehicleId ?? e.label}`}
-                      data-testid="eta-row"
-                      className="flex items-center justify-between gap-2 text-sm"
-                    >
-                      <span className="min-w-0 truncate">
-                        <span className="font-medium text-slate-900">
-                          {e.label}
-                        </span>
-                        {e.headsign && (
-                          <span className="text-slate-500">
-                            {" "}
-                            → {e.headsign}
+                  {stopEtas.map((e) => {
+                    const active = previewedRouteId === e.routeId;
+                    return (
+                      <li
+                        key={`${e.routeId}:${e.headsign ?? ""}:${e.vehicleId ?? e.label}`}
+                        data-testid="eta-row"
+                      >
+                        <button
+                          onClick={() => previewEtaRoute(e.routeId)}
+                          data-testid="eta-preview"
+                          aria-label={`Preview route ${e.label} on the map`}
+                          aria-pressed={active}
+                          className={`flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-emerald-100 ${
+                            active ? "bg-emerald-100 ring-1 ring-emerald-400" : ""
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <RouteIcon />
+                            <span className="min-w-0 truncate">
+                              <span className="font-medium text-slate-900">
+                                {e.label}
+                              </span>
+                              {e.headsign && (
+                                <span className="text-slate-500">
+                                  {" "}
+                                  → {e.headsign}
+                                </span>
+                              )}
+                              <span className="block text-[10px] text-emerald-700/80">
+                                {active ? "Showing route on map" : "View route"}
+                              </span>
+                            </span>
                           </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-right">
-                        <span className="mr-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-medium text-white">
-                          ~{e.etaMin} min
-                        </span>
-                        <span className="text-[11px] text-slate-500">
-                          {e.distM < 1000
-                            ? `${e.distM} m`
-                            : `${(e.distM / 1000).toFixed(1)} km`}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
+                          <span className="shrink-0 whitespace-nowrap text-right">
+                            <span className="mr-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-medium text-white">
+                              ~{e.etaMin} min
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {e.distM < 1000
+                                ? `${e.distM} m`
+                                : `${(e.distM / 1000).toFixed(1)} km`}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
                 <p className="mt-1 text-[10px] text-emerald-700/70">
                   Estimated from live vehicle positions (straight-line) — rough.
