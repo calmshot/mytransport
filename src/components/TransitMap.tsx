@@ -146,8 +146,8 @@ function snapToPath(path: RoutePath, lng: number, lat: number) {
 
 /**
  * Build the list of waypoints to glide through. If both endpoints lie on the
- * drawn route and the move is forward along it, the path hugs the route's shape
- * vertices between them; otherwise it's a straight segment.
+ * drawn route, the path hugs the route's shape vertices between them (in either
+ * travel direction); otherwise it's a straight segment.
  */
 function buildTweenPath(
   route: RoutePath | null,
@@ -165,13 +165,18 @@ function buildTweenPath(
   const t = snapToPath(route, toLng, toLat);
   if (f.perp > VEH_ON_ROUTE_PERP_M || t.perp > VEH_ON_ROUTE_PERP_M)
     return straight;
-  if (t.along <= f.along) return straight; // backward / wrong direction / loop wrap
+  const lo = Math.min(f.along, t.along);
+  const hi = Math.max(f.along, t.along);
+  if (hi - lo < 1 || hi - lo > 6000) return straight; // negligible or implausibly far
+  // Shape vertices strictly between the two snapped points, ordered along the
+  // direction of travel (reversed when the vehicle runs against the shape).
   const mid: [number, number][] = [];
   for (let i = 0; i < route.pts.length; i++) {
-    if (route.cum[i] > f.along && route.cum[i] < t.along) {
+    if (route.cum[i] > lo && route.cum[i] < hi) {
       mid.push([route.pts[i].lng, route.pts[i].lat]);
     }
   }
+  if (t.along < f.along) mid.reverse();
   return [[fromLng, fromLat], ...mid, [toLng, toLat]];
 }
 
