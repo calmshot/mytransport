@@ -89,6 +89,30 @@ function vehiclePopupHtml(
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const MALAYSIA_CENTER: [number, number] = [101.95, 4.2];
 
+// Smoothly glide markers from their previous position to each new GPS fix over
+// roughly one poll interval, so vehicles drift instead of jumping. Large jumps
+// (first appearance, GPS glitches, feed resets) are snapped, not animated.
+const VEH_ANIM_MS = 15_000;
+const VEH_ANIM_MAX_M = 3_000;
+
+/** Rough great-circle distance in metres (good enough for the jump threshold). */
+function metersBetween(
+  lng1: number,
+  lat1: number,
+  lng2: number,
+  lat2: number,
+): number {
+  const R = 6_371_000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lng2 - lng1) * Math.PI) / 180;
+  const la1 = (lat1 * Math.PI) / 180;
+  const la2 = (lat2 * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(la1) * Math.cos(la2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
 // White glyphs (Material Symbols paths) shown inside the coloured marker.
 const BUS_SVG =
   '<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM18 11H6V6h12v5z"/></svg>';
@@ -134,6 +158,46 @@ export default function TransitMap({
   // Monotonic token per vehicle so a stale next-stop fetch can't overwrite a
   // newer one's popup.
   const nextStopReqRef = useRef<Map<string, number>>(new Map());
+  // Per-marker tween state for smooth movement, and the rAF handle driving it.
+  const animsRef = useRef<
+    Map<
+      string,
+      {
+        fromLng: number;
+        fromLat: number;
+        toLng: number;
+        toLat: number;
+        start: number;
+        dur: number;
+      }
+    >
+  >(new Map());
+  const rafRef = useRef<number | null>(null);
+
+  // Start (if idle) the animation loop that eases each marker toward its latest
+  // GPS fix. Runs only while tweens are active, then stops itself.
+  const ensureRaf = useCallback(() => {
+    if (rafRef.current != null) return;
+    const step = () => {
+      const now = performance.now();
+      const anims = animsRef.current;
+      for (const [id, a] of anims) {
+        const marker = markersRef.current.get(id);
+        if (!marker) {
+          anims.delete(id);
+          continue;
+        }
+        const t = a.dur > 0 ? Math.min(1, (now - a.start) / a.dur) : 1;
+        marker.setLngLat([
+          a.fromLng + (a.toLng - a.fromLng) * t,
+          a.fromLat + (a.toLat - a.fromLat) * t,
+        ]);
+        if (t >= 1) anims.delete(id);
+      }
+      rafRef.current = anims.size ? requestAnimationFrame(step) : null;
+    };
+    rafRef.current = requestAnimationFrame(step);
+  }, []);
 
   // Sync vehicle markers on the map against the latest vehicles. Safe to call
   // any time; recreates markers if markersRef was cleared (e.g. after the map
@@ -148,10 +212,29 @@ export default function TransitMap({
 
     for (const v of vehiclesRef.current) {
       seen.add(v.id);
+      const prev = byId.get(v.id);
       byId.set(v.id, v);
       const existing = markers.get(v.id);
       if (existing) {
-        existing.setLngLat([v.lon, v.lat]);
+        const moved = !prev || prev.lon !== v.lon || prev.lat !== v.lat;
+        if (moved) {
+          // Tween from the marker's currently displayed position to the new fix.
+          const cur = existing.getLngLat();
+          const dist = metersBetween(cur.lng, cur.lat, v.lon, v.lat);
+          if (dist > VEH_ANIM_MAX_M || dist < 0.5) {
+            animsRef.current.delete(v.id);
+            existing.setLngLat([v.lon, v.lat]); // snap (teleport or no-op)
+          } else {
+            animsRef.current.set(v.id, {
+              fromLng: cur.lng,
+              fromLat: cur.lat,
+              toLng: v.lon,
+              toLat: v.lat,
+              start: performance.now(),
+              dur: VEH_ANIM_MS,
+            });
+          }
+        }
       } else {
         const el = document.createElement("div");
         el.className = "veh-marker";
@@ -200,9 +283,12 @@ export default function TransitMap({
         marker.remove();
         markers.delete(id);
         byId.delete(id);
+        animsRef.current.delete(id);
       }
     }
-  }, []);
+
+    if (animsRef.current.size) ensureRaf();
+  }, [ensureRaf]);
 
   // Init map once.
   useEffect(() => {
@@ -329,6 +415,7 @@ export default function TransitMap({
     });
     mapRef.current = map;
     const markers = markersRef.current;
+    const anims = animsRef.current;
     return () => {
       map.remove();
       mapRef.current = null;
@@ -336,6 +423,9 @@ export default function TransitMap({
       // The map's DOM (including marker elements) is gone; drop stale handles
       // so markers are recreated cleanly on the next map.
       markers.clear();
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      anims.clear();
     };
   }, [renderMarkers]);
 
