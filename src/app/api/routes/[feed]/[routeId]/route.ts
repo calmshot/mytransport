@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { routes, trips, shapes, stopTimes, stops } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
-import { and, eq, inArray, asc } from "drizzle-orm";
+import { and, eq, inArray, asc, or, ilike } from "drizzle-orm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +11,12 @@ export const dynamic = "force-dynamic";
  * GET /api/routes/[feed]/[routeId]
  * Returns route metadata, its shape polyline(s), and the ordered list of stops
  * (derived from a representative trip).
+ *
+ * The `routeId` is matched against the static GTFS `route_id` first. Some feeds
+ * (notably Rapid Bus MRT Feeder) report a realtime `route_id` that actually
+ * corresponds to the static `route_short_name`/`route_long_name` (e.g. "T802",
+ * "T155 Inbound"), so we fall back to matching those, stripping any trailing
+ * "Inbound"/"Outbound" direction word.
  */
 export async function GET(
   _req: NextRequest,
@@ -22,20 +28,43 @@ export async function GET(
     return NextResponse.json({ error: "unknown feed" }, { status: 404 });
   }
 
-  const [route] = await db
+  let [route] = await db
     .select()
     .from(routes)
     .where(and(eq(routes.feedKey, feedKey), eq(routes.routeId, routeId)))
     .limit(1);
 
   if (!route) {
+    // Fallback: match by short/long name (case-insensitive), ignoring a
+    // trailing direction word. ilike with no wildcards = exact, case-insensitive.
+    const norm = routeId.replace(/\s*(in|out)bound\s*$/i, "").trim();
+    [route] = await db
+      .select()
+      .from(routes)
+      .where(
+        and(
+          eq(routes.feedKey, feedKey),
+          or(
+            ilike(routes.routeId, norm),
+            ilike(routes.shortName, norm),
+            ilike(routes.longName, norm),
+          ),
+        ),
+      )
+      .limit(1);
+  }
+
+  if (!route) {
     return NextResponse.json({ error: "route not found" }, { status: 404 });
   }
+
+  // Use the resolved static route_id for all subsequent lookups.
+  const resolvedRouteId = route.routeId;
 
   const routeTrips = await db
     .select()
     .from(trips)
-    .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, routeId)));
+    .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, resolvedRouteId)));
 
   // Pick a representative trip (longest by stop count is ideal; cheaply use the
   // first that has a shape, else just the first).
