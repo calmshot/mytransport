@@ -602,6 +602,22 @@ export default function TransitMap({
         }
         applyHeading(existing.getElement(), target.heading ?? v.bearing, vt, mapBearing);
       } else {
+        // First appearance: if a route is drawn and the vehicle is near it,
+        // snap the dot ONTO the route at its current position (no forward
+        // projection — show where it is now, on the line). Off-route / no route
+        // → its raw reported location.
+        let initLng = v.lon;
+        let initLat = v.lat;
+        const rp0 = routePathRef.current;
+        if (rp0 && rp0.pts.length >= 2) {
+          const snap = snapToPath(rp0, v.lon, v.lat);
+          if (snap.perp <= VEH_ON_ROUTE_PERP_M) {
+            const p = routePosAt(rp0, snap.along);
+            initLng = p.lng;
+            initLat = p.lat;
+            lastAlongRef.current.set(v.id, snap.along);
+          }
+        }
         const el = document.createElement("div");
         el.className = "veh-marker";
         const inner = document.createElement("div");
@@ -658,11 +674,10 @@ export default function TransitMap({
               .catch(() => {});
           }
         });
-        // First appearance: place the marker at the vehicle's REPORTED location
-        // (snap to where the feed says it is now). Dead-reckoning / route-snapping
-        // only kicks in on subsequent updates, once there's a reference point.
+        // Place the marker at the position computed above (snapped to the route
+        // when applicable, else the raw reported location).
         const marker = new maplibregl.Marker({ element: el })
-          .setLngLat([v.lon, v.lat])
+          .setLngLat([initLng, initLat])
           .setPopup(
             new maplibregl.Popup({ offset: 12 }).setHTML(
               vehiclePopupHtml(v, vt),
