@@ -162,7 +162,10 @@ export async function GET(
 
       const nowSec = secOfDay(nowStr) ?? 0;
       const fromSec = nowSec - 60; // include a just-departed/"due" train
-      const toSec = nowSec + 3 * 3600; // next 3 hours
+      // Look across the rest of the service day so late-night / pre-service
+      // queries still surface the next trains (e.g. the 06:00 first departures)
+      // instead of nothing. Capped per trip to keep the payload small.
+      const toSec = nowSec + 20 * 3600;
       const expanded: typeof departures = [];
       for (const d of departures) {
         const wins = winByTrip.get(d.tripId);
@@ -173,7 +176,7 @@ export async function GET(
           continue;
         }
         const offset = stopSec - first;
-        for (const sec of expandFrequencyTimes(offset, wins, fromSec, toSec)) {
+        for (const sec of expandFrequencyTimes(offset, wins, fromSec, toSec, 12)) {
           const hms = hmsOfSec(sec);
           expanded.push({ ...d, arrival: hms, departure: hms });
         }
