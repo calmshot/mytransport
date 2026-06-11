@@ -190,9 +190,24 @@ export async function GET(
     return NextResponse.json({ feedKey, stopId, etas: [] });
   }
 
+  // All shapes used by the routes that serve this stop — taken from EVERY trip
+  // of those routes, not just the trips that stop here. This is the same
+  // geometry the route-preview "blue line" draws, so the along-route ETA
+  // follows that line instead of falling back to a straight line when the
+  // stop's own serving trip happens to carry no shape_id. Shapes the stop
+  // doesn't actually lie on are dropped later (empty stopAlongs).
+  const routeShapeRows = await db
+    .selectDistinct({
+      routeId: trips.routeId,
+      shapeId: trips.shapeId,
+      headsign: trips.headsign,
+    })
+    .from(trips)
+    .where(and(eq(trips.feedKey, feedKey), inArray(trips.routeId, servingIds)));
+
   const shapesByRoute = new Map<string, string[]>();
   const shapeHeadsign = new Map<string, string | null>();
-  for (const r of servingRows) {
+  for (const r of routeShapeRows) {
     if (!r.shapeId) continue;
     const arr = shapesByRoute.get(r.routeId) ?? [];
     if (!arr.includes(r.shapeId)) arr.push(r.shapeId);
@@ -215,7 +230,9 @@ export async function GET(
   }
 
   // Load all needed shape polylines once.
-  const allShapeIds = [...new Set(servingRows.flatMap((r) => (r.shapeId ? [r.shapeId] : [])))];
+  const allShapeIds = [
+    ...new Set(routeShapeRows.flatMap((r) => (r.shapeId ? [r.shapeId] : []))),
+  ];
   const shapePts = new Map<string, Pt[]>();
   if (allShapeIds.length) {
     const rows = await db
@@ -314,7 +331,10 @@ export async function GET(
     const r = keyToRoute.get(norm) ?? keyToRoute.get(v.routeId.toLowerCase());
     if (!r) continue;
 
-    const speed = Math.max(v.speed ?? 0, MIN_SPEED_MS);
+    // Feed speeds are km/h (matching the popup); convert to m/s for the ETA
+    // (distance is in metres), with a floor so stopped/slow vehicles still
+    // produce a sensible estimate.
+    const speed = Math.max((v.speed ?? 0) / 3.6, MIN_SPEED_MS);
     const candidateShapes = shapesByRoute.get(r.routeId) ?? [];
 
     // Along-route estimate using the best-fitting shape.
