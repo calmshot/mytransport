@@ -380,31 +380,30 @@ function posAlong(
   ];
 }
 
-/** Show/hide and orient the marker's heading arrow. Only shown when the feed
- *  reports a real bearing (some feeds, e.g. KTMB, always report 0 = unknown). */
-function applyHeading(
-  el: HTMLElement,
-  bearing: number | undefined,
-  vehicleType: "rail" | "bus",
-  mapBearing: number,
-): void {
-  const has = bearing != null && bearing !== 0;
-  let dir = el.querySelector<HTMLDivElement>(".veh-dir");
-  if (!has) {
-    dir?.remove();
-    delete el.dataset.heading;
-    return;
-  }
-  if (!dir) {
-    dir = document.createElement("div");
-    el.appendChild(dir);
-  }
-  dir.className = `veh-dir${vehicleType === "rail" ? " dir-rail" : ""}`;
-  // `bearing` is a world (compass) heading; subtract the map's current bearing
-  // so the arrow keeps pointing the real-world way even when the map is rotated.
-  // Stored on the element so we can re-orient all arrows on map rotation.
-  el.dataset.heading = String(bearing);
-  dir.style.transform = `rotate(${bearing - mapBearing}deg)`;
+/** A small white triangle (pointing "up") used as the direction arrow placed
+ *  along the drawn route line. Returns RGBA pixels for map.addImage. */
+function makeArrowImage(size = 18): {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+} {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const m = 3;
+  ctx.beginPath();
+  ctx.moveTo(size / 2, m); // tip (up)
+  ctx.lineTo(size - m, size - m);
+  ctx.lineTo(m, size - m);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "rgba(30,58,138,0.95)"; // blue-900 outline for contrast
+  ctx.lineWidth = 1.5;
+  ctx.fill();
+  ctx.stroke();
+  const img = ctx.getImageData(0, 0, size, size);
+  return { width: size, height: size, data: img.data };
 }
 
 // White glyphs (Material Symbols paths) shown inside the coloured marker.
@@ -506,20 +505,6 @@ export default function TransitMap({
     rafRef.current = requestAnimationFrame(step);
   }, []);
 
-  // Re-orient every heading arrow for the map's current bearing (so they keep
-  // pointing the real-world direction while the user rotates the map).
-  const orientArrows = useCallback(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const mb = map.getBearing();
-    for (const marker of markersRef.current.values()) {
-      const el = marker.getElement();
-      const h = el.dataset.heading;
-      const dir = el.querySelector<HTMLDivElement>(".veh-dir");
-      if (h != null && dir) dir.style.transform = `rotate(${Number(h) - mb}deg)`;
-    }
-  }, []);
-
   // Sync vehicle markers on the map against the latest vehicles. Safe to call
   // any time; recreates markers if markersRef was cleared (e.g. after the map
   // was torn down and rebuilt under React Strict Mode).
@@ -530,7 +515,6 @@ export default function TransitMap({
     const vt = vehicleTypeRef.current;
     const seen = new Set<string>();
     const byId = vehByIdRef.current;
-    const mapBearing = map.getBearing();
     // Estimated "now" on the feed's clock (skew-safe): the snapshot's server
     // time plus however long ago we received it.
     const estEpoch =
@@ -600,7 +584,6 @@ export default function TransitMap({
           }
           lastFixAtRef.current.set(v.id, nowMs);
         }
-        applyHeading(existing.getElement(), target.heading ?? v.bearing, vt, mapBearing);
       } else {
         // First appearance: if a route is drawn and the vehicle is near it,
         // snap the dot ONTO the route at its current position (no forward
@@ -624,7 +607,6 @@ export default function TransitMap({
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
         el.appendChild(inner);
-        applyHeading(el, v.bearing, vt, mapBearing);
         el.addEventListener("click", () => {
           const current = vehByIdRef.current.get(v.id);
           if (!current) return;
@@ -751,6 +733,26 @@ export default function TransitMap({
         source: "route-line",
         paint: { "line-color": "#2563eb", "line-width": 4, "line-opacity": 0.8 },
       });
+      // Direction-of-travel arrows placed along the route line (GTFS shapes are
+      // ordered start→end, so they point the way the route runs).
+      if (!map.hasImage("route-arrow")) {
+        map.addImage("route-arrow", makeArrowImage(), { pixelRatio: 2 });
+      }
+      map.addLayer({
+        id: "route-arrows",
+        type: "symbol",
+        source: "route-line",
+        layout: {
+          "symbol-placement": "line",
+          "symbol-spacing": 70,
+          "icon-image": "route-arrow",
+          "icon-size": 1,
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          "icon-rotation-alignment": "map",
+          "icon-keep-upright": false,
+        },
+      });
       map.addSource("route-stops", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -826,8 +828,6 @@ export default function TransitMap({
       // Re-apply any markers (covers the map being rebuilt under Strict Mode).
       renderMarkers();
     });
-    // Keep the heading arrows pointing the real-world way as the map rotates.
-    map.on("rotate", orientArrows);
     mapRef.current = map;
     const markers = markersRef.current;
     const anims = animsRef.current;
@@ -846,7 +846,7 @@ export default function TransitMap({
       lastFixAt.clear();
       lastAlong.clear();
     };
-  }, [renderMarkers, orientArrows]);
+  }, [renderMarkers]);
 
   // Update route shape + stops.
   useEffect(() => {

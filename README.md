@@ -174,6 +174,8 @@ Per-feed data quirks worth knowing (all handled as best-effort):
   road) rather than guessing off-road. Vehicles with no heading (KTMB reports
   bearing 0) snap to the line without forward projection. Markers glide between
   updates; jumps >3 km (glitches/feed resets) snap. Bounded ≤60s / ≤1 km.
+- **Direction of travel** is shown as **arrows along the drawn route line** (a
+  symbol layer following the GTFS shape order), not on the vehicle icon.
 - **Approximate ETAs are route-projected**: vehicle + stop are snapped onto the
   route shape and the remaining distance **along** the line is used (÷ speed).
   Loop/terminal stops appear on the shape more than once, so the stop is matched
