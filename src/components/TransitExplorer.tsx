@@ -354,6 +354,12 @@ export default function TransitExplorer() {
     sample: number;
   } | null>(null);
   const [arOpen, setArOpen] = useState(false);
+  // The user's live position + any geolocation error, watched while the AR view
+  // is open so AR tracks the same device location the map shows, in real time.
+  const [userPos, setUserPos] = useState<{ lat: number; lon: number } | null>(
+    null,
+  );
+  const [geoError, setGeoError] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   // The vehicle whose community-status panel is open (set on marker click).
   const [selectedVehicle, setSelectedVehicle] = useState<SelectedVehicle | null>(
@@ -375,6 +381,32 @@ export default function TransitExplorer() {
     const id = requestAnimationFrame(() => setGuideOpen(true));
     return () => cancelAnimationFrame(id);
   }, []);
+
+  // Track the user's live location while the AR view is open, so AR positions
+  // vehicles against the same device GPS the map uses — updating as they move.
+  useEffect(() => {
+    if (!arOpen) return;
+    if (!("geolocation" in navigator)) {
+      const id = requestAnimationFrame(() => setGeoError(t("ar.noGeo")));
+      return () => cancelAnimationFrame(id);
+    }
+    // Defer the reset so we don't setState synchronously in the effect body.
+    const raf = requestAnimationFrame(() => setGeoError(null));
+    const onPos = (p: GeolocationPosition) =>
+      setUserPos({ lat: p.coords.latitude, lon: p.coords.longitude });
+    const onErr = () => setGeoError(t("ar.denied"));
+    const opts: PositionOptions = {
+      enableHighAccuracy: true,
+      maximumAge: 5_000,
+      timeout: 15_000,
+    };
+    navigator.geolocation.getCurrentPosition(onPos, onErr, opts);
+    const id = navigator.geolocation.watchPosition(onPos, onErr, opts);
+    return () => {
+      cancelAnimationFrame(raf);
+      navigator.geolocation.clearWatch(id);
+    };
+  }, [arOpen]);
 
   function closeGuide() {
     setGuideOpen(false);
@@ -1711,6 +1743,12 @@ export default function TransitExplorer() {
         <ARView
           vehicles={vehicles}
           vehicleType={activeFeedDef?.type ?? "bus"}
+          pos={userPos}
+          geoError={geoError}
+          onVehicleSelect={(v) => {
+            setArOpen(false);
+            openVehicleRoute(v);
+          }}
           onClose={() => setArOpen(false)}
         />
       )}

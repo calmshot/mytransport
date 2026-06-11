@@ -58,6 +58,8 @@ const STR: Record<string, string> = {
   "feed.cached": "cached",
   "feed.noRealtime": "No realtime feed for this service (schedule only).",
   arView: "AR View (camera)",
+  "ar.noGeo": "Location isn't available on this device.",
+  "ar.denied": "Location permission denied. Allow location to use AR.",
   attribution:
     "Data: data.gov.my Open API (GTFS / GTFS-R). Positions update ~30s and are rate-limited, so live data may be briefly cached.",
   "route.notInData": 'Route "{id}" isn\'t in the schedule data yet.',

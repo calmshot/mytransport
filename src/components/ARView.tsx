@@ -18,6 +18,12 @@ import type { Vehicle } from "@/lib/realtime";
 interface Props {
   vehicles: Vehicle[];
   vehicleType: "rail" | "bus";
+  /** The user's live position, shared with the rest of the app (map view). */
+  pos: { lat: number; lon: number } | null;
+  /** Geolocation error message, if any (also shared with the app). */
+  geoError?: string | null;
+  /** Open a vehicle's details (route + conditions) — same as a map click. */
+  onVehicleSelect: (vehicle: Vehicle) => void;
   onClose: () => void;
 }
 
@@ -70,13 +76,18 @@ function fmtDist(m: number): string {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
-export default function ARView({ vehicles, vehicleType, onClose }: Props) {
+export default function ARView({
+  vehicles,
+  vehicleType,
+  pos,
+  geoError,
+  onVehicleSelect,
+  onClose,
+}: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [pos, setPos] = useState<{ lat: number; lon: number } | null>(null);
   const [heading, setHeading] = useState<number | null>(null);
   const [radius, setRadius] = useState(1000);
   const [camError, setCamError] = useState<string | null>(null);
-  const [geoError, setGeoError] = useState<string | null>(null);
 
   // Camera stream.
   useEffect(() => {
@@ -109,28 +120,6 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
-
-  // User position: immediate fix via getCurrentPosition, then live updates.
-  useEffect(() => {
-    if (!navigator.geolocation) {
-      const t = setTimeout(
-        () => setGeoError("Geolocation is not available on this device."),
-        0,
-      );
-      return () => clearTimeout(t);
-    }
-    const onPos = (p: GeolocationPosition) =>
-      setPos({ lat: p.coords.latitude, lon: p.coords.longitude });
-    const onErr = () => setGeoError("Location permission denied.");
-    const opts: PositionOptions = {
-      enableHighAccuracy: true,
-      maximumAge: 5_000,
-      timeout: 15_000,
-    };
-    navigator.geolocation.getCurrentPosition(onPos, onErr, opts);
-    const id = navigator.geolocation.watchPosition(onPos, onErr, opts);
-    return () => navigator.geolocation.clearWatch(id);
   }, []);
 
   // Compass heading.
@@ -210,9 +199,12 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
           const top = 32 + (i % 4) * 11; // stagger vertically to reduce overlap
           const scale = Math.max(0.65, 1 - (dist / radius) * 0.45);
           return (
-            <div
+            <button
               key={v.id}
+              type="button"
+              onClick={() => onVehicleSelect(v)}
               data-testid="ar-overlay"
+              aria-label={`View details for ${v.routeId ?? v.label ?? v.id}`}
               className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
               style={{ left: `${x}%`, top: `${top}%`, transform: `translate(-50%, -50%) scale(${scale})` }}
             >
@@ -224,9 +216,9 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
                 {glyph} {v.routeId ?? v.label ?? v.id}
               </div>
               <div className="mt-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px]">
-                {fmtDist(dist)}
+                {fmtDist(dist)} · tap for details
               </div>
-            </div>
+            </button>
           );
         })}
 
@@ -285,17 +277,21 @@ export default function ARView({ vehicles, vehicleType, onClose }: Props) {
         {heading == null && pos && (
           <ul className="space-y-1">
             {nearby.map(({ v, dist, brg }) => (
-              <li
-                key={v.id}
-                data-testid="ar-list-item"
-                className="flex items-center justify-between rounded bg-white/10 px-2 py-1"
-              >
-                <span>
-                  {glyph} {v.routeId ?? v.label ?? v.id}
-                </span>
-                <span className="text-slate-300">
-                  {fmtDist(dist)} · {compass(brg)}
-                </span>
+              <li key={v.id}>
+                <button
+                  type="button"
+                  onClick={() => onVehicleSelect(v)}
+                  data-testid="ar-list-item"
+                  aria-label={`View details for ${v.routeId ?? v.label ?? v.id}`}
+                  className="flex w-full items-center justify-between rounded bg-white/10 px-2 py-2 text-left hover:bg-white/20 md:py-1"
+                >
+                  <span>
+                    {glyph} {v.routeId ?? v.label ?? v.id}
+                  </span>
+                  <span className="text-slate-300">
+                    {fmtDist(dist)} · {compass(brg)} ›
+                  </span>
+                </button>
               </li>
             ))}
             {nearby.length === 0 && (

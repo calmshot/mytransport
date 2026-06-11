@@ -54,4 +54,28 @@ test.describe("AR view", () => {
     await dialog.getByRole("button", { name: "2km" }).click();
     await expect(dialog.getByTestId("ar-list-item")).toHaveCount(1);
   });
+
+  test("tapping an AR vehicle opens its details like the map", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: /AR View/ }).click();
+    const dialog = page.getByRole("dialog", { name: "AR transit view" });
+    await expect(dialog.getByTestId("ar-list-item")).toHaveCount(1, {
+      timeout: 15_000,
+    });
+
+    // Tapping the vehicle loads its route and shows the conditions panel,
+    // exactly like clicking the marker on the map.
+    const routeReq = page.waitForRequest(/\/api\/routes\/ktmb\/KTM1/);
+    await dialog.getByTestId("ar-list-item").first().click();
+    await routeReq;
+
+    // AR closes to reveal the map details.
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("vehicle-status")).toContainText(
+      "Conditions on Train 1",
+    );
+    // The selected vehicle is highlighted on the map.
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(1);
+  });
 });
