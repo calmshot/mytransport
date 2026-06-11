@@ -837,15 +837,30 @@ export default function TransitMap({
         map.getCanvas().style.cursor = "";
       });
 
+      // The map is fully styled now — make sure it fills the container in case
+      // it was created before the responsive layout gave it a real size.
+      map.resize();
       // Re-apply any markers (covers the map being rebuilt under Strict Mode).
       renderMarkers();
     });
     mapRef.current = map;
+
+    // The map container can mount at 0 height while the flex / responsive
+    // layout settles (or when its 50vh section is briefly collapsed); MapLibre
+    // then captures a 0x0 canvas and shows nothing until forced to repaint.
+    // Observe the container and resize whenever it gets real dimensions so the
+    // map reliably appears without needing an app restart.
+    const ro = new ResizeObserver(() => {
+      if (mapRef.current) mapRef.current.resize();
+    });
+    ro.observe(containerRef.current);
+
     const markers = markersRef.current;
     const anims = animsRef.current;
     const lastFixAt = lastFixAtRef.current;
     const lastAlong = lastAlongRef.current;
     return () => {
+      ro.disconnect();
       map.remove();
       mapRef.current = null;
       readyRef.current = false;
