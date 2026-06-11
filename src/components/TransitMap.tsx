@@ -169,12 +169,18 @@ function metersBetween(
 type LngLat = { lng: number; lat: number };
 
 /**
- * Estimate a vehicle's CURRENT position by projecting its last fix forward along
- * its heading by (speed × age). Returns the raw fix unchanged when we can't (no
+ * Estimate a vehicle's CURRENT position by projecting its last fix forward by
+ * (speed × age). When a route is drawn and the vehicle is on it, the projection
+ * advances ALONG the route polyline (so the dot stays on the line); otherwise it
+ * goes straight along the heading. Returns the raw fix when we can't project (no
  * heading, near-stationary, no timestamp). `estEpochMs` is the skew-corrected
  * "now" on the feed's clock.
  */
-function projectForward(v: Vehicle, estEpochMs: number): LngLat {
+function projectForward(
+  v: Vehicle,
+  estEpochMs: number,
+  route: RoutePath | null,
+): LngLat {
   const spd = v.speed; // km/h (data.gov.my feeds report km/h)
   const brg = v.bearing;
   if (
@@ -192,6 +198,18 @@ function projectForward(v: Vehicle, estEpochMs: number): LngLat {
   );
   const dist = Math.min((spd / 3.6) * ageSec, PROJ_MAX_M); // metres ahead
   if (dist < 1) return { lng: v.lon, lat: v.lat };
+
+  // Prefer advancing along the drawn route so the dot never leaves the line.
+  if (route && route.pts.length >= 2) {
+    const snap = snapToPath(route, v.lon, v.lat);
+    if (snap.perp <= VEH_ON_ROUTE_PERP_M) {
+      // Travel direction = whichever way along the route matches the heading.
+      const fwd = headingDelta(brg, routeHeadingAt(route, snap.along)) <= 90;
+      return routePosAt(route, snap.along + (fwd ? dist : -dist));
+    }
+  }
+
+  // Off-route: straight-line projection along the heading.
   const R = 6_371_000;
   const br = (brg * Math.PI) / 180;
   const lat1 = (v.lat * Math.PI) / 180;
@@ -237,6 +255,40 @@ function snapToPath(path: RoutePath, lng: number, lat: number) {
     if (perp < best.perp) best = { perp, along: cum[i] + t * Math.sqrt(len2) };
   }
   return best;
+}
+
+/** [lng,lat] at a distance ALONG the route polyline. */
+function routePosAt(route: RoutePath, along: number): LngLat {
+  const { pts, cum } = route;
+  const total = cum[cum.length - 1];
+  const d = Math.max(0, Math.min(total, along));
+  let i = 0;
+  while (i < cum.length - 1 && cum[i + 1] < d) i++;
+  const segLen = cum[i + 1] - cum[i];
+  const f = segLen > 0 ? (d - cum[i]) / segLen : 0;
+  return {
+    lng: pts[i].lng + (pts[i + 1].lng - pts[i].lng) * f,
+    lat: pts[i].lat + (pts[i + 1].lat - pts[i].lat) * f,
+  };
+}
+
+/** Compass heading (deg, 0=N, 90=E) of the route segment at `along`. */
+function routeHeadingAt(route: RoutePath, along: number): number {
+  const { pts, cum } = route;
+  let i = 0;
+  while (i < cum.length - 1 && cum[i + 1] < along) i++;
+  const a = pts[i];
+  const b = pts[Math.min(i + 1, pts.length - 1)];
+  const mLat = 111_320;
+  const mLon = 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  const dx = (b.lng - a.lng) * mLon;
+  const dy = (b.lat - a.lat) * mLat;
+  return (Math.atan2(dx, dy) * 180) / Math.PI;
+}
+
+/** Smallest absolute angle (deg) between two compass headings. */
+function headingDelta(a: number, b: number): number {
+  return Math.abs((((a - b) % 360) + 540) % 360 - 180);
 }
 
 /**
@@ -442,7 +494,7 @@ export default function TransitMap({
       // Target = the vehicle's estimated CURRENT position (fix projected forward
       // by speed × age). Recomputed each poll so the marker keeps dead-reckoning
       // between the feed's ~30s bursts instead of lagging behind.
-      const target = projectForward(v, estEpoch);
+      const target = projectForward(v, estEpoch, routePathRef.current);
       if (existing) {
         const cur = existing.getLngLat();
         const dist = metersBetween(cur.lng, cur.lat, target.lng, target.lat);

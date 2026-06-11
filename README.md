@@ -165,12 +165,13 @@ Per-feed data quirks worth knowing (all handled as best-effort):
   already **~40–120s old** and only refresh ~every 30s, so a raw fix can be ~1 km
   behind a fast vehicle — and we can't poll fresher (4 req/min upstream cap). So
   the map **dead-reckons**: it projects each vehicle forward from its last fix by
-  `speed × age` along its heading (skew-safe age via the snapshot's `serverNow`)
-  to estimate where it is *now*, and glides toward that estimate (continuously,
-  re-projected each poll). Bounded (≤60s age, ≤1 km) so a bad fix can't fling a
-  marker. Vehicles with no heading (KTMB reports bearing 0) or that are
-  near-stationary are shown at their raw fix; on a drawn route the glide follows
-  the route polyline. Jumps >3 km (glitches/feed resets) snap.
+  `speed × age` to estimate where it is *now*, and glides toward that estimate
+  (continuously, re-projected each poll). When a route is drawn and the vehicle
+  is on it, the projection (and the glide) advance **along the route polyline**,
+  so the dot stays on the line instead of cutting across curves; otherwise it
+  projects straight along the heading. Bounded (≤60s age, ≤1 km) so a bad fix
+  can't fling a marker. Vehicles with no heading (KTMB reports bearing 0) or
+  near-stationary show their raw fix; jumps >3 km (glitches/feed resets) snap.
 - **Approximate ETAs are route-projected**: vehicle + stop are snapped onto the
   route shape and the remaining distance **along** the line is used (÷ speed).
   Loop/terminal stops appear on the shape more than once, so the stop is matched
