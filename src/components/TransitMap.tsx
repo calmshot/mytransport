@@ -378,11 +378,13 @@ function applyHeading(
   el: HTMLElement,
   bearing: number | undefined,
   vehicleType: "rail" | "bus",
+  mapBearing: number,
 ): void {
   const has = bearing != null && bearing !== 0;
   let dir = el.querySelector<HTMLDivElement>(".veh-dir");
   if (!has) {
     dir?.remove();
+    delete el.dataset.heading;
     return;
   }
   if (!dir) {
@@ -390,7 +392,11 @@ function applyHeading(
     el.appendChild(dir);
   }
   dir.className = `veh-dir${vehicleType === "rail" ? " dir-rail" : ""}`;
-  dir.style.transform = `rotate(${bearing}deg)`;
+  // `bearing` is a world (compass) heading; subtract the map's current bearing
+  // so the arrow keeps pointing the real-world way even when the map is rotated.
+  // Stored on the element so we can re-orient all arrows on map rotation.
+  el.dataset.heading = String(bearing);
+  dir.style.transform = `rotate(${bearing - mapBearing}deg)`;
 }
 
 // White glyphs (Material Symbols paths) shown inside the coloured marker.
@@ -488,6 +494,20 @@ export default function TransitMap({
     rafRef.current = requestAnimationFrame(step);
   }, []);
 
+  // Re-orient every heading arrow for the map's current bearing (so they keep
+  // pointing the real-world direction while the user rotates the map).
+  const orientArrows = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const mb = map.getBearing();
+    for (const marker of markersRef.current.values()) {
+      const el = marker.getElement();
+      const h = el.dataset.heading;
+      const dir = el.querySelector<HTMLDivElement>(".veh-dir");
+      if (h != null && dir) dir.style.transform = `rotate(${Number(h) - mb}deg)`;
+    }
+  }, []);
+
   // Sync vehicle markers on the map against the latest vehicles. Safe to call
   // any time; recreates markers if markersRef was cleared (e.g. after the map
   // was torn down and rebuilt under React Strict Mode).
@@ -498,6 +518,7 @@ export default function TransitMap({
     const vt = vehicleTypeRef.current;
     const seen = new Set<string>();
     const byId = vehByIdRef.current;
+    const mapBearing = map.getBearing();
     // Estimated "now" on the feed's clock (skew-safe): the snapshot's server
     // time plus however long ago we received it.
     const estEpoch =
@@ -567,7 +588,7 @@ export default function TransitMap({
           }
           lastFixAtRef.current.set(v.id, nowMs);
         }
-        applyHeading(existing.getElement(), target.heading ?? v.bearing, vt);
+        applyHeading(existing.getElement(), target.heading ?? v.bearing, vt, mapBearing);
       } else {
         const el = document.createElement("div");
         el.className = "veh-marker";
@@ -575,7 +596,7 @@ export default function TransitMap({
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
         el.appendChild(inner);
-        applyHeading(el, target.heading ?? v.bearing, vt);
+        applyHeading(el, target.heading ?? v.bearing, vt, mapBearing);
         el.addEventListener("click", () => {
           const current = vehByIdRef.current.get(v.id);
           if (!current) return;
@@ -765,6 +786,8 @@ export default function TransitMap({
       // Re-apply any markers (covers the map being rebuilt under Strict Mode).
       renderMarkers();
     });
+    // Keep the heading arrows pointing the real-world way as the map rotates.
+    map.on("rotate", orientArrows);
     mapRef.current = map;
     const markers = markersRef.current;
     const anims = animsRef.current;
@@ -783,7 +806,7 @@ export default function TransitMap({
       lastFixAt.clear();
       lastAlong.clear();
     };
-  }, [renderMarkers]);
+  }, [renderMarkers, orientArrows]);
 
   // Update route shape + stops.
   useEffect(() => {
