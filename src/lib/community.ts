@@ -1,4 +1,4 @@
-import { recordTimedVote, readTimedVotes } from "./cache";
+import { recordTimedVote, readTimedVotes, removeTimedVote } from "./cache";
 import { STATUS_IDS, isValidStatus } from "./communityStatus";
 
 /**
@@ -38,16 +38,37 @@ export async function getStatuses(
     .sort((a, b) => b.votes - a.votes);
 }
 
-/** Record a (time-stamped) vote for a status and return the updated tallies. */
+/**
+ * Record a (time-stamped) vote for a status and return the updated tallies.
+ * `token` is a client-supplied id so the same device can later undo *its* vote
+ * (member = `status|token`); a server-side fallback is used if none is given.
+ */
 export async function voteStatus(
   feedKey: string,
   vehicleId: string,
   status: string,
+  token?: string,
 ): Promise<StatusTally[]> {
   if (!isValidStatus(status)) throw new Error("unknown status");
   const now = Date.now();
-  // Member is unique per vote so concurrent votes never collide in the set.
-  const member = `${status}|${now}|${Math.random().toString(36).slice(2, 8)}`;
+  const id = (token || Math.random().toString(36).slice(2, 10)).replace(
+    /\|/g,
+    "",
+  );
+  const member = `${status}|${id}`;
   await recordTimedVote(keyFor(feedKey, vehicleId), member, now, WINDOW_SECONDS);
+  return getStatuses(feedKey, vehicleId);
+}
+
+/** Undo a device's own vote for a status and return the updated tallies. */
+export async function unvoteStatus(
+  feedKey: string,
+  vehicleId: string,
+  status: string,
+  token: string,
+): Promise<StatusTally[]> {
+  if (!isValidStatus(status)) throw new Error("unknown status");
+  const member = `${status}|${token.replace(/\|/g, "")}`;
+  await removeTimedVote(keyFor(feedKey, vehicleId), member);
   return getStatuses(feedKey, vehicleId);
 }

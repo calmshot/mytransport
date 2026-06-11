@@ -26,15 +26,45 @@ test.describe("Community vehicle status", () => {
     await expect(panel.getByTestId("status-votes").first()).toContainText(
       "1 vote",
     );
-    // The chip is now marked as voted and can't be voted again by this device.
+    // The chip is now marked as voted (but can be tapped again to undo).
     await expect(crowded).toHaveAttribute("aria-pressed", "true");
-    await expect(crowded).toBeDisabled();
+    await expect(crowded).toBeEnabled();
 
     // A second, different condition adds another tally.
     await panel
       .locator('[data-testid="status-vote"][data-status="traffic"]')
       .click();
     await expect(panel.getByTestId("status-tally")).toHaveCount(2);
+  });
+
+  test("undoes a vote when the voted chip is tapped again", async ({
+    page,
+  }) => {
+    await page.locator(".veh-marker").first().click();
+    const panel = page.getByTestId("vehicle-status");
+    const crowded = panel.locator(
+      '[data-testid="status-vote"][data-status="crowded"]',
+    );
+
+    // Report, then undo by tapping the same chip again.
+    await crowded.click();
+    await expect(panel.getByTestId("status-tally")).toHaveCount(1);
+    await expect(crowded).toHaveAttribute("aria-pressed", "true");
+
+    await crowded.click();
+    // The tally is removed and the chip reverts to un-voted.
+    await expect(panel.getByTestId("status-tally")).toHaveCount(0);
+    await expect(panel).toContainText(/No reports yet/i);
+    await expect(crowded).toHaveAttribute("aria-pressed", "false");
+
+    // Undo persists across reopening the panel.
+    await panel.getByRole("button", { name: "Close vehicle status" }).click();
+    await page.locator(".veh-marker").first().click();
+    const reopened = page.getByTestId("vehicle-status");
+    await expect(reopened.getByTestId("status-tally")).toHaveCount(0);
+    await expect(
+      reopened.locator('[data-testid="status-vote"][data-status="crowded"]'),
+    ).toHaveAttribute("aria-pressed", "false");
   });
 
   test("remembers this device's vote after reopening", async ({ page }) => {
@@ -59,7 +89,7 @@ test.describe("Community vehicle status", () => {
     );
     await expect(
       reopened.locator('[data-testid="status-vote"][data-status="crowded"]'),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   test("shows reported conditions in the vehicle's map popup", async ({

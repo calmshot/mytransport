@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STATUSES, STATUS_BY_ID } from "@/lib/communityStatus";
 
-const VOTED_KEY = "mytransit.cstatus.voted.v2";
+const VOTED_KEY = "mytransit.cstatus.voted.v3";
 // Mirror the server's vote window: after this, a rider may re-affirm a status.
 const VOTE_WINDOW_MS = 20 * 60 * 1000;
 
@@ -18,37 +18,69 @@ interface Tally {
   votes: number;
 }
 
-/** This device's recent votes as {`feed:vehicle:status` -> timestamp}. */
-function readVotedMap(): Record<string, number> {
+/** This device's own vote, keyed by `feed:vehicle:status`: when it was cast
+ *  and the token identifying it on the server (so it can be undone). */
+interface VotedEntry {
+  t: number;
+  token: string;
+}
+
+/** A throwaway id for one vote, so the device can later undo *its* vote. */
+function makeToken(): string {
+  return (
+    Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+  );
+}
+
+function readVotedMap(): Record<string, VotedEntry> {
   try {
     const raw = localStorage.getItem(VOTED_KEY);
     const o = raw ? JSON.parse(raw) : {};
-    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+    const out: Record<string, VotedEntry> = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v && typeof v === "object" && typeof (v as VotedEntry).t === "number") {
+        out[k] = v as VotedEntry;
+      }
+    }
+    return out;
   } catch {
     return {};
   }
 }
 
-/** The vote keys still within the window (so the chip re-enables after it). */
-function recentVotedSet(): Set<string> {
+/** Vote keys still within the window, mapped to their server token. The chip
+ *  shows as "voted" while present, and re-enables once the entry ages out. */
+function recentVotedMap(): Map<string, string> {
   const map = readVotedMap();
   const now = Date.now();
-  const set = new Set<string>();
-  for (const k of Object.keys(map)) {
-    if (now - map[k] < VOTE_WINDOW_MS) set.add(k);
+  const out = new Map<string, string>();
+  for (const [k, v] of Object.entries(map)) {
+    if (now - v.t < VOTE_WINDOW_MS) out.set(k, v.token);
   }
-  return set;
+  return out;
 }
 
 /** Record a vote locally, pruning entries that have aged out of the window. */
-function persistVote(voteKey: string) {
+function persistVote(voteKey: string, token: string) {
   try {
     const map = readVotedMap();
     const now = Date.now();
     for (const k of Object.keys(map)) {
-      if (now - map[k] >= VOTE_WINDOW_MS) delete map[k];
+      if (now - map[k].t >= VOTE_WINDOW_MS) delete map[k];
     }
-    map[voteKey] = now;
+    map[voteKey] = { t: now, token };
+    localStorage.setItem(VOTED_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Forget this device's vote for a key (used when undoing). */
+function forgetVote(voteKey: string) {
+  try {
+    const map = readVotedMap();
+    delete map[voteKey];
     localStorage.setItem(VOTED_KEY, JSON.stringify(map));
   } catch {
     /* ignore */
@@ -67,7 +99,10 @@ export default function VehicleStatus({
   onClose: () => void;
 }) {
   const [tallies, setTallies] = useState<Tally[]>([]);
-  const [voted, setVoted] = useState<Set<string>>(() => recentVotedSet());
+  // Map of this device's votes: `feed:vehicle:status` -> server token.
+  const [voted, setVoted] = useState<Map<string, string>>(() =>
+    recentVotedMap(),
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -97,11 +132,50 @@ export default function VehicleStatus({
     };
   }, [vehicle.feedKey, vehicle.vehicleId]);
 
-  async function vote(status: string) {
+  // Toggle this device's vote for a status: first tap reports it, tapping the
+  // same (already-voted) chip again undoes it — handy for accidental taps.
+  async function toggleVote(status: string) {
     const voteKey = `${key}:${status}`;
-    if (voted.has(voteKey) || busy) return;
+    if (busy) return;
+    const existingToken = voted.get(voteKey);
     setBusy(status);
-    // Optimistic: bump locally and mark voted so the UI feels instant.
+
+    if (existingToken !== undefined) {
+      // Undo: drop one vote optimistically, then tell the server.
+      setTallies((cur) =>
+        cur
+          .map((t) => (t.status === status ? { ...t, votes: t.votes - 1 } : t))
+          .filter((t) => t.votes > 0)
+          .sort((a, b) => b.votes - a.votes),
+      );
+      const nextVoted = new Map(voted);
+      nextVoted.delete(voteKey);
+      setVoted(nextVoted);
+      forgetVote(voteKey);
+      try {
+        const res = await fetch("/api/community", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            feed: vehicle.feedKey,
+            vehicle: vehicle.vehicleId,
+            status,
+            token: existingToken,
+            undo: true,
+          }),
+        });
+        const data = await res.json();
+        if (data.statuses) setTallies(data.statuses);
+      } catch {
+        /* keep optimistic value */
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+
+    // Report: bump locally and mark voted so the UI feels instant.
+    const token = makeToken();
     setTallies((cur) => {
       const found = cur.find((t) => t.status === status);
       const next = found
@@ -109,9 +183,9 @@ export default function VehicleStatus({
         : [...cur, { status, votes: 1 }];
       return [...next].sort((a, b) => b.votes - a.votes);
     });
-    const nextVoted = new Set(voted).add(voteKey);
+    const nextVoted = new Map(voted).set(voteKey, token);
     setVoted(nextVoted);
-    persistVote(voteKey);
+    persistVote(voteKey, token);
     try {
       const res = await fetch("/api/community", {
         method: "POST",
@@ -120,6 +194,7 @@ export default function VehicleStatus({
           feed: vehicle.feedKey,
           vehicle: vehicle.vehicleId,
           status,
+          token,
         }),
       });
       const data = await res.json();
@@ -145,7 +220,7 @@ export default function VehicleStatus({
             Conditions on {vehicle.label}
           </h2>
           <p className="text-[11px] text-slate-400">
-            Tap to report · recent reports (last 20 min)
+            Tap to report · tap again to undo · last 20 min
           </p>
         </div>
         <button
@@ -203,13 +278,13 @@ export default function VehicleStatus({
             <button
               key={s.id}
               type="button"
-              onClick={() => vote(s.id)}
-              disabled={has || busy === s.id}
+              onClick={() => toggleVote(s.id)}
+              disabled={busy === s.id}
               data-testid="status-vote"
               data-status={s.id}
               aria-pressed={has}
-              title={has ? "You reported this" : `Report "${s.label}"`}
-              className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-100 ${
+              title={has ? "You reported this — tap to undo" : `Report "${s.label}"`}
+              className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
                 has
                   ? s.tone
                   : "border-slate-300 text-slate-700 hover:border-blue-500 hover:text-blue-600"

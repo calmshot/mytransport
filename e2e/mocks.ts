@@ -321,7 +321,12 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
       const body = JSON.parse(req.postData() || "{}");
       const k = `${body.feed}:${body.vehicle}`;
       const m = communityVotes.get(k) ?? {};
-      m[body.status] = (m[body.status] ?? 0) + 1;
+      if (body.undo) {
+        m[body.status] = Math.max(0, (m[body.status] ?? 0) - 1);
+        if (m[body.status] === 0) delete m[body.status];
+      } else {
+        m[body.status] = (m[body.status] ?? 0) + 1;
+      }
       communityVotes.set(k, m);
       return json(route, { statuses: tallies(m) });
     }

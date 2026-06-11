@@ -40,8 +40,9 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 - **Community conditions** — tap a vehicle to report how it is (Crowded, Some
   seats, Not crowded, Traffic jam, Delayed, On time); each tap is a vote and
   everyone sees the conditions ranked by vote count (and on the vehicle's map
-  popup). Votes are **time-windowed (~20 min)** so a condition that's no longer
-  true fades on its own; stored in a Redis sorted set, one vote per device per
+  popup). Tap a condition you've reported again to undo it (handy for mistaps).
+  Votes are **time-windowed (~20 min)** so a condition that's no longer true
+  fades on its own; stored in a Redis sorted set, one vote per device per
   condition per window.
 - **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 

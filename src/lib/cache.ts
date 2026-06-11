@@ -89,6 +89,19 @@ export async function readTimedVotes(
   return arr.map((e) => e.member);
 }
 
+/** Remove a specific member from a sorted set (used to undo a single vote). */
+export async function removeTimedVote(
+  key: string,
+  member: string,
+): Promise<void> {
+  if (redis) {
+    await redis.zrem(key, member);
+    return;
+  }
+  const arr = (memZ.get(key) ?? []).filter((e) => e.member !== member);
+  memZ.set(key, arr);
+}
+
 /**
  * Global token-bucket rate limiter for the data.gov.my GTFS Realtime API.
  * The published limit is 4 requests/minute per API category, shared across all
