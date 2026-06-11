@@ -380,8 +380,10 @@ function posAlong(
   ];
 }
 
-/** A small white triangle (pointing "up") used as the direction arrow placed
- *  along the drawn route line. Returns RGBA pixels for map.addImage. */
+/** A small white triangle (pointing "right") used as the direction arrow placed
+ *  along the drawn route line. MapLibre aligns a line-placed icon's +x axis
+ *  with the direction of travel, so the arrow must point right (not up).
+ *  Returns RGBA pixels for map.addImage. */
 function makeArrowImage(size = 18): {
   width: number;
   height: number;
@@ -393,8 +395,8 @@ function makeArrowImage(size = 18): {
   const ctx = canvas.getContext("2d")!;
   const m = 3;
   ctx.beginPath();
-  ctx.moveTo(size / 2, m); // tip (up)
-  ctx.lineTo(size - m, size - m);
+  ctx.moveTo(size - m, size / 2); // tip (right = direction of travel)
+  ctx.lineTo(m, m);
   ctx.lineTo(m, size - m);
   ctx.closePath();
   ctx.fillStyle = "#ffffff";
