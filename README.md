@@ -37,6 +37,10 @@ Designed to deploy on **free tiers** (Vercel + Neon/Supabase + Upstash).
 - **Journey planner** — a direct ("one-seat ride") trip finder: pick an origin
   and destination and see trips that serve both stops in order, with departure/
   arrival times and travel duration (today's service applied). No transfers.
+- **Community conditions** — tap a vehicle to report how it is (Crowded, Some
+  seats, Not crowded, Traffic jam, Delayed, On time); each tap is a vote and
+  everyone sees the conditions ranked by vote count. Stored ephemerally in Redis
+  with a TTL so stale reports disappear; one vote per device per condition.
 - **First-run guide** — an onboarding walkthrough (reopen via the "?" button).
 
 ## How it works (and why)
@@ -240,6 +244,7 @@ clear button, geolocation, AR view, and responsive layout.
 | `GET /api/stops/:feed/:stopId/eta` | Approximate live ETAs, projected **along the route shape** (`method: "route" \| "line"`, with `shapeId`) |
 | `GET /api/stops/nearby?lat=&lon=&radius=&feed=` | Stops closest to a point, sorted by distance (bounding-box prefilter + exact haversine; each row carries `distM`). Powers "Stops near me". |
 | `GET /api/journey?feed=&from=&to=` | Direct (no-transfer) trips serving both stops in order, with departure/arrival times and `durationMin` (today's service applied). Powers the journey planner. |
+| `GET /api/community?feed=&vehicle=` · `POST /api/community {feed,vehicle,status}` | Read / add a vote for a crowd-sourced vehicle condition (tallies in Redis with a TTL). |
 | `GET /api/vehicles?feed=` | Cached, decoded realtime positions (`vehicles`, `fetchedAt`, `serverNow`, `stale`) |
 | `GET /api/vehicles/next-stop?feed=&lat=&lon=&routeId=&tripId=&bearing=&spd=` | Next stop + (possibly inferred) `route` `{ label, kind, inferred }` for one vehicle |
 

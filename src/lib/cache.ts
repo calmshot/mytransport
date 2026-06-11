@@ -23,9 +23,11 @@ const redis = hasRedis ? Redis.fromEnv() : null;
 const g = globalThis as unknown as {
   __memCache?: Map<string, { value: unknown; expiresAt: number }>;
   __memHits?: number[];
+  __memHash?: Map<string, { fields: Record<string, number>; expiresAt: number }>;
 };
 const memCache = (g.__memCache ??= new Map());
 const memHits = (g.__memHits ??= []);
+const memHash = (g.__memHash ??= new Map());
 
 export async function cacheGet<T>(key: string): Promise<T | null> {
   if (redis) return (await redis.get<T>(key)) ?? null;
@@ -48,6 +50,47 @@ export async function cacheSet<T>(
     return;
   }
   memCache.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+}
+
+/**
+ * Atomically increment a counter field within a hash and (re)set the hash's TTL.
+ * Used for community vote tallies. Returns the new field value. Falls back to an
+ * in-memory hash when Redis isn't configured (single-process dev only).
+ */
+export async function incrField(
+  key: string,
+  field: string,
+  ttlSeconds: number,
+): Promise<number> {
+  if (redis) {
+    const n = await redis.hincrby(key, field, 1);
+    await redis.expire(key, ttlSeconds);
+    return n;
+  }
+  const now = Date.now();
+  let e = memHash.get(key);
+  if (!e || now > e.expiresAt) e = { fields: {}, expiresAt: 0 };
+  e.fields[field] = (e.fields[field] ?? 0) + 1;
+  e.expiresAt = now + ttlSeconds * 1000;
+  memHash.set(key, e);
+  return e.fields[field];
+}
+
+/** Read all numeric fields of a hash (empty object if missing/expired). */
+export async function readFields(key: string): Promise<Record<string, number>> {
+  if (redis) {
+    const h = await redis.hgetall<Record<string, number | string>>(key);
+    if (!h) return {};
+    const out: Record<string, number> = {};
+    for (const k of Object.keys(h)) out[k] = Number(h[k]) || 0;
+    return out;
+  }
+  const e = memHash.get(key);
+  if (!e || Date.now() > e.expiresAt) {
+    memHash.delete(key);
+    return {};
+  }
+  return { ...e.fields };
 }
 
 /**

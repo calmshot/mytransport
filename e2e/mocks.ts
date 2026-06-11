@@ -309,6 +309,27 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
   // Journey planner (direct trips).
   await page.route("**/api/journey**", (route) => json(route, JOURNEY_RESULT));
 
+  // Community vehicle status — stateful per page so votes accumulate.
+  const communityVotes = new Map<string, Record<string, number>>();
+  const tallies = (m: Record<string, number>) =>
+    Object.entries(m)
+      .map(([status, votes]) => ({ status, votes }))
+      .sort((a, b) => b.votes - a.votes);
+  await page.route("**/api/community**", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const body = JSON.parse(req.postData() || "{}");
+      const k = `${body.feed}:${body.vehicle}`;
+      const m = communityVotes.get(k) ?? {};
+      m[body.status] = (m[body.status] ?? 0) + 1;
+      communityVotes.set(k, m);
+      return json(route, { statuses: tallies(m) });
+    }
+    const url = new URL(req.url());
+    const k = `${url.searchParams.get("feed")}:${url.searchParams.get("vehicle")}`;
+    return json(route, { statuses: tallies(communityVotes.get(k) ?? {}) });
+  });
+
   // Route + stop details.
   await page.route("**/api/routes/**", (route) => {
     if (opts.routeNotFound) {

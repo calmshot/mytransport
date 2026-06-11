@@ -6,6 +6,9 @@ import type { RouteShape, VehicleInfo } from "@/components/TransitMap";
 import type { Vehicle } from "@/lib/realtime";
 import { t } from "@/lib/strings";
 import JourneyPlanner from "@/components/JourneyPlanner";
+import VehicleStatus, {
+  type SelectedVehicle,
+} from "@/components/VehicleStatus";
 
 const TransitMap = dynamic(() => import("@/components/TransitMap"), {
   ssr: false,
@@ -347,6 +350,10 @@ export default function TransitExplorer() {
   } | null>(null);
   const [arOpen, setArOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  // The vehicle whose community-status panel is open (set on marker click).
+  const [selectedVehicle, setSelectedVehicle] = useState<SelectedVehicle | null>(
+    null,
+  );
   // Transient "Copied!" feedback for the share-link button.
   const [linkCopied, setLinkCopied] = useState(false);
 
@@ -704,6 +711,7 @@ export default function TransitExplorer() {
       setRouteFlow(null);
       setSelectedStop(null);
       setStopInfo(null);
+      setSelectedVehicle(null);
     }
   }
 
@@ -747,7 +755,15 @@ export default function TransitExplorer() {
 
   // Clicking a vehicle marker draws that vehicle's route on the map.
   async function openVehicleRoute(v: Vehicle) {
-    if (!v.routeId || !activeFeed) return;
+    if (!activeFeed) return;
+    // Show the community status panel for any clicked vehicle (even ones with
+    // no static route to draw).
+    setSelectedVehicle({
+      feedKey: activeFeed,
+      vehicleId: v.id,
+      label: v.label ?? v.id,
+    });
+    if (!v.routeId) return;
     setSelectedStop(null);
     setStopInfo(null);
     setMapLoading(t("loading.route"));
@@ -1355,6 +1371,15 @@ export default function TransitExplorer() {
             openRoute({ feedKey, routeId, shortName, longName, feedName: "" })
           }
         />
+
+        {/* Community conditions for a clicked vehicle. */}
+        {selectedVehicle && (
+          <VehicleStatus
+            key={`${selectedVehicle.feedKey}:${selectedVehicle.vehicleId}`}
+            vehicle={selectedVehicle}
+            onClose={() => setSelectedVehicle(null)}
+          />
+        )}
 
         {/* Selected stop: scheduled departures */}
         {stopInfo && (
