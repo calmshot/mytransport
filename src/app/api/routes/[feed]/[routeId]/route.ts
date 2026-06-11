@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { routes, trips, shapes, stopTimes, stops } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
 import { getVehicles } from "@/lib/realtime";
-import { and, eq, inArray, asc, or, ilike } from "drizzle-orm";
+import { and, eq, inArray, asc, or, ilike, sql } from "drizzle-orm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -109,14 +109,37 @@ export async function GET(
     .from(trips)
     .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, resolvedRouteId)));
 
-  // Pick a representative trip. When a specific shape is requested (a direction
-  // from the live-vehicle list), prefer a trip on that shape; otherwise the
-  // longest by stop count is ideal, cheaply use the first that has a shape.
+  // Pick a representative trip — the one with the MOST stops, so the preview
+  // shows the full line (rail "trips" can be partial runs). When a specific
+  // shape is requested (a direction from the live-vehicle list), restrict to
+  // trips on that shape. Prefer trips that carry a shape so the line still
+  // draws, unless the route has none (e.g. KTMB ships no shapes).
+  const tripIds = routeTrips.map((t) => t.tripId);
+  const stopCounts = new Map<string, number>();
+  if (tripIds.length) {
+    const countRows = await db
+      .select({ tripId: stopTimes.tripId, n: sql<number>`count(*)` })
+      .from(stopTimes)
+      .where(
+        and(eq(stopTimes.feedKey, feedKey), inArray(stopTimes.tripId, tripIds)),
+      )
+      .groupBy(stopTimes.tripId);
+    for (const r of countRows) stopCounts.set(r.tripId, Number(r.n));
+  }
+  const stopCountOf = (t: (typeof routeTrips)[number]) =>
+    stopCounts.get(t.tripId) ?? 0;
+
+  let candidates = routeTrips;
+  if (wantShape) {
+    const onShape = routeTrips.filter((t) => t.shapeId === wantShape);
+    if (onShape.length) candidates = onShape;
+  }
+  const shaped = candidates.filter((t) => t.shapeId);
+  const pool = shaped.length ? shaped : candidates;
   const repTrip =
-    (wantShape && routeTrips.find((t) => t.shapeId === wantShape)) ||
-    routeTrips.find((t) => t.shapeId) ||
-    routeTrips[0] ||
-    null;
+    pool.length > 0
+      ? pool.reduce((best, t) => (stopCountOf(t) > stopCountOf(best) ? t : best))
+      : null;
 
   // Shape polyline.
   let shape: { lat: number; lon: number }[] = [];
