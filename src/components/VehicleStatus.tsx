@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { STATUSES, STATUS_BY_ID } from "@/lib/communityStatus";
 
-const VOTED_KEY = "mytransit.cstatus.voted.v1";
+const VOTED_KEY = "mytransit.cstatus.voted.v2";
+// Mirror the server's vote window: after this, a rider may re-affirm a status.
+const VOTE_WINDOW_MS = 20 * 60 * 1000;
 
 export interface SelectedVehicle {
   feedKey: string;
@@ -16,15 +18,40 @@ interface Tally {
   votes: number;
 }
 
-/** Which {feed:vehicle:status} this device has already voted (so we don't
- *  double-count one rider's tap). Best-effort — there's no account system. */
-function readVoted(): Set<string> {
+/** This device's recent votes as {`feed:vehicle:status` -> timestamp}. */
+function readVotedMap(): Record<string, number> {
   try {
     const raw = localStorage.getItem(VOTED_KEY);
-    const arr = raw ? (JSON.parse(raw) as string[]) : [];
-    return new Set(Array.isArray(arr) ? arr : []);
+    const o = raw ? JSON.parse(raw) : {};
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
   } catch {
-    return new Set();
+    return {};
+  }
+}
+
+/** The vote keys still within the window (so the chip re-enables after it). */
+function recentVotedSet(): Set<string> {
+  const map = readVotedMap();
+  const now = Date.now();
+  const set = new Set<string>();
+  for (const k of Object.keys(map)) {
+    if (now - map[k] < VOTE_WINDOW_MS) set.add(k);
+  }
+  return set;
+}
+
+/** Record a vote locally, pruning entries that have aged out of the window. */
+function persistVote(voteKey: string) {
+  try {
+    const map = readVotedMap();
+    const now = Date.now();
+    for (const k of Object.keys(map)) {
+      if (now - map[k] >= VOTE_WINDOW_MS) delete map[k];
+    }
+    map[voteKey] = now;
+    localStorage.setItem(VOTED_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
   }
 }
 
@@ -40,7 +67,7 @@ export default function VehicleStatus({
   onClose: () => void;
 }) {
   const [tallies, setTallies] = useState<Tally[]>([]);
-  const [voted, setVoted] = useState<Set<string>>(() => readVoted());
+  const [voted, setVoted] = useState<Set<string>>(() => recentVotedSet());
   const [busy, setBusy] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -84,11 +111,7 @@ export default function VehicleStatus({
     });
     const nextVoted = new Set(voted).add(voteKey);
     setVoted(nextVoted);
-    try {
-      localStorage.setItem(VOTED_KEY, JSON.stringify([...nextVoted]));
-    } catch {
-      /* ignore */
-    }
+    persistVote(voteKey);
     try {
       const res = await fetch("/api/community", {
         method: "POST",
@@ -122,7 +145,7 @@ export default function VehicleStatus({
             Conditions on {vehicle.label}
           </h2>
           <p className="text-[11px] text-slate-400">
-            Tap to report · community-sourced
+            Tap to report · recent reports (last 20 min)
           </p>
         </div>
         <button

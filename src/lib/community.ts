@@ -1,41 +1,53 @@
-import { incrField, readFields } from "./cache";
+import { recordTimedVote, readTimedVotes } from "./cache";
 import { STATUS_IDS, isValidStatus } from "./communityStatus";
 
 /**
- * Crowd-sourced, ephemeral vehicle conditions. Each rider tap is a vote for a
- * status; we tally votes per status per vehicle in a Redis hash with a TTL, so
- * stale conditions disappear on their own. Vote counts are stored atomically.
+ * Crowd-sourced, ephemeral vehicle conditions. Each rider tap is a timestamped
+ * vote; only votes from the last WINDOW count, so a condition that's no longer
+ * true (e.g. "crowded" before a busy stop) naturally fades out instead of
+ * lingering. Votes are kept in a Redis sorted set keyed per vehicle (score =
+ * vote time), pruned on read, and the key expires once nobody re-affirms.
  */
 
-// A condition is only relevant for a while; let it expire if nobody re-affirms.
-const TTL_SECONDS = 45 * 60;
+// How long a single vote "counts" for. Conditions change over a few stops, so
+// keep the window short-ish.
+const WINDOW_SECONDS = 20 * 60;
 
 const keyFor = (feedKey: string, vehicleId: string) =>
-  `cs:v1:${feedKey}:${vehicleId}`;
+  `cs:v2:${feedKey}:${vehicleId}`;
 
 export interface StatusTally {
   status: string;
   votes: number;
 }
 
-/** Current statuses for a vehicle, most-voted first. */
+/** Recent statuses for a vehicle (within the window), most-voted first. */
 export async function getStatuses(
   feedKey: string,
   vehicleId: string,
 ): Promise<StatusTally[]> {
-  const fields = await readFields(keyFor(feedKey, vehicleId));
-  return STATUS_IDS.filter((id) => (fields[id] ?? 0) > 0)
-    .map((id) => ({ status: id, votes: fields[id] }))
+  const since = Date.now() - WINDOW_SECONDS * 1000;
+  const members = await readTimedVotes(keyFor(feedKey, vehicleId), since);
+  const counts: Record<string, number> = {};
+  for (const m of members) {
+    const status = m.split("|")[0];
+    if (isValidStatus(status)) counts[status] = (counts[status] ?? 0) + 1;
+  }
+  return STATUS_IDS.filter((id) => (counts[id] ?? 0) > 0)
+    .map((id) => ({ status: id, votes: counts[id] }))
     .sort((a, b) => b.votes - a.votes);
 }
 
-/** Add a vote for a status and return the updated tallies. */
+/** Record a (time-stamped) vote for a status and return the updated tallies. */
 export async function voteStatus(
   feedKey: string,
   vehicleId: string,
   status: string,
 ): Promise<StatusTally[]> {
   if (!isValidStatus(status)) throw new Error("unknown status");
-  await incrField(keyFor(feedKey, vehicleId), status, TTL_SECONDS);
+  const now = Date.now();
+  // Member is unique per vote so concurrent votes never collide in the set.
+  const member = `${status}|${now}|${Math.random().toString(36).slice(2, 8)}`;
+  await recordTimedVote(keyFor(feedKey, vehicleId), member, now, WINDOW_SECONDS);
   return getStatuses(feedKey, vehicleId);
 }
