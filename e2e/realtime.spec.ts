@@ -57,6 +57,25 @@ test.describe("Realtime vehicles", () => {
     await expect(page.locator(".veh-dir")).toHaveCount(0);
   });
 
+  test("highlights the selected vehicle marker", async ({ page }) => {
+    await setupMocks(page);
+    await page.goto("/");
+    await expect(page.locator(".veh-marker").first()).toBeVisible();
+    // Nothing highlighted until a vehicle is picked.
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(0);
+
+    await page.locator(".veh-marker").first().click();
+    // Exactly the clicked marker carries the highlight class.
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(1);
+
+    // Closing the conditions panel clears the highlight again.
+    await page
+      .getByTestId("vehicle-status")
+      .getByRole("button", { name: "Close vehicle status" })
+      .click();
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(0);
+  });
+
   test("clicking a marker shows its popup", async ({ page }) => {
     await setupMocks(page);
     await page.goto("/");

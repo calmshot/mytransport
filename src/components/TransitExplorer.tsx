@@ -1620,6 +1620,7 @@ export default function TransitExplorer() {
           route={route}
           selectedStop={selectedStop}
           onVehicleClick={openVehicleRoute}
+          selectedVehicleId={selectedVehicle?.vehicleId ?? null}
           onVehicleNextStop={fetchVehicleNextStop}
           onVehicleStatus={fetchVehicleStatus}
           onRouteStopClick={openRouteStop}

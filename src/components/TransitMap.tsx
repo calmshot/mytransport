@@ -34,6 +34,8 @@ interface Props {
   selectedStop?: { lat: number; lon: number; name: string | null } | null;
   /** Called when a vehicle marker is clicked (e.g. to show its route). */
   onVehicleClick?: (vehicle: Vehicle) => void;
+  /** Id of the currently selected vehicle, highlighted among its neighbours. */
+  selectedVehicleId?: string | null;
   /** Resolves the next stop for a clicked vehicle (shown in its popup). */
   onVehicleNextStop?: (vehicle: Vehicle) => Promise<VehicleInfo | null>;
   /** Resolves community-reported conditions for a clicked vehicle (popup). */
@@ -428,6 +430,7 @@ export default function TransitMap({
   route,
   selectedStop,
   onVehicleClick,
+  selectedVehicleId,
   onVehicleNextStop,
   onVehicleStatus,
   onRouteStopClick,
@@ -451,6 +454,9 @@ export default function TransitMap({
   // Latest vehicle data by id (so a marker's click handler reads current data),
   // plus the latest onVehicleClick handler.
   const vehByIdRef = useRef<Map<string, Vehicle>>(new Map());
+  const selectedVehicleIdRef = useRef<string | null | undefined>(
+    selectedVehicleId,
+  );
   const onVehicleClickRef = useRef<Props["onVehicleClick"]>(onVehicleClick);
   const onVehicleNextStopRef =
     useRef<Props["onVehicleNextStop"]>(onVehicleNextStop);
@@ -673,6 +679,7 @@ export default function TransitMap({
       }
     }
 
+    const selId = selectedVehicleIdRef.current;
     for (const [id, marker] of markers) {
       if (!seen.has(id)) {
         marker.remove();
@@ -681,7 +688,10 @@ export default function TransitMap({
         animsRef.current.delete(id);
         lastFixAtRef.current.delete(id);
         lastAlongRef.current.delete(id);
+        continue;
       }
+      // Highlight the selected vehicle so it stands out in a busy cluster.
+      marker.getElement().classList.toggle("veh-selected", id === selId);
     }
 
     if (animsRef.current.size) ensureRaf();
@@ -944,6 +954,7 @@ export default function TransitMap({
   // Mirror the latest props into refs and sync markers on the map.
   useEffect(() => {
     onVehicleClickRef.current = onVehicleClick;
+    selectedVehicleIdRef.current = selectedVehicleId;
     onVehicleNextStopRef.current = onVehicleNextStop;
     onVehicleStatusRef.current = onVehicleStatus;
     onRouteStopClickRef.current = onRouteStopClick;
@@ -959,6 +970,7 @@ export default function TransitMap({
     vehicleType,
     serverNow,
     onVehicleClick,
+    selectedVehicleId,
     onVehicleNextStop,
     onVehicleStatus,
     onRouteStopClick,
