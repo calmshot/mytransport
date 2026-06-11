@@ -147,6 +147,8 @@ const VEH_ANIM_MAX_M = 3_000; // beyond this we snap (GPS glitch / feed reset)
 const PROJ_MIN_SPEED_KMH = 5; // don't project near-stationary vehicles
 const PROJ_MAX_AGE_S = 60; // cap how far ahead in time we trust a fix
 const PROJ_MAX_M = 1_000; // and a hard distance cap on the projection
+const PROJ_UNDERSHOOT = 0.8; // project only ~80% so we trail, never overshoot
+const BACKTRACK_RESET_M = 400; // ignore backward steps smaller than this (jitter)
 
 /** Rough great-circle distance in metres (good enough for the jump threshold). */
 function metersBetween(
@@ -171,16 +173,18 @@ type LngLat = { lng: number; lat: number };
 /**
  * Estimate a vehicle's CURRENT position by projecting its last fix forward by
  * (speed × age). When a route is drawn and the vehicle is on it, the projection
- * advances ALONG the route polyline (so the dot stays on the line); otherwise it
- * goes straight along the heading. Returns the raw fix when we can't project (no
- * heading, near-stationary, no timestamp). `estEpochMs` is the skew-corrected
- * "now" on the feed's clock.
+ * advances ALONG the route polyline (so the dot stays on the line, and we return
+ * the along-distance so the caller can keep motion forward-only); otherwise it
+ * goes straight along the heading. We deliberately UNDER-project (factor < 1) so
+ * the estimate trails the true position slightly — that way a fresh fix lands
+ * ahead of the dot and it corrects *forwards*, never backwards. Returns the raw
+ * fix when we can't project (no heading, near-stationary, no timestamp).
  */
 function projectForward(
   v: Vehicle,
   estEpochMs: number,
   route: RoutePath | null,
-): LngLat {
+): { lng: number; lat: number; along: number | null } {
   const spd = v.speed; // km/h (data.gov.my feeds report km/h)
   const brg = v.bearing;
   if (
@@ -190,14 +194,14 @@ function projectForward(
     brg === 0 ||
     v.timestamp == null
   ) {
-    return { lng: v.lon, lat: v.lat };
+    return { lng: v.lon, lat: v.lat, along: null };
   }
   const ageSec = Math.min(
     Math.max(estEpochMs / 1000 - v.timestamp, 0),
     PROJ_MAX_AGE_S,
   );
-  const dist = Math.min((spd / 3.6) * ageSec, PROJ_MAX_M); // metres ahead
-  if (dist < 1) return { lng: v.lon, lat: v.lat };
+  const dist = Math.min((spd / 3.6) * ageSec * PROJ_UNDERSHOOT, PROJ_MAX_M);
+  if (dist < 1) return { lng: v.lon, lat: v.lat, along: null };
 
   // Prefer advancing along the drawn route so the dot never leaves the line.
   if (route && route.pts.length >= 2) {
@@ -205,7 +209,9 @@ function projectForward(
     if (snap.perp <= VEH_ON_ROUTE_PERP_M) {
       // Travel direction = whichever way along the route matches the heading.
       const fwd = headingDelta(brg, routeHeadingAt(route, snap.along)) <= 90;
-      return routePosAt(route, snap.along + (fwd ? dist : -dist));
+      const along = snap.along + (fwd ? dist : -dist);
+      const p = routePosAt(route, along);
+      return { lng: p.lng, lat: p.lat, along };
     }
   }
 
@@ -224,7 +230,7 @@ function projectForward(
       Math.sin(br) * Math.sin(dr) * Math.cos(lat1),
       Math.cos(dr) - Math.sin(lat1) * Math.sin(lat2),
     );
-  return { lng: (lon2 * 180) / Math.PI, lat: (lat2 * 180) / Math.PI };
+  return { lng: (lon2 * 180) / Math.PI, lat: (lat2 * 180) / Math.PI, along: null };
 }
 
 /** A drawn route's polyline plus cumulative metre distances, cached for tweening. */
@@ -444,6 +450,9 @@ export default function TransitMap({
   // Wall-clock time (performance.now) of the last position change we applied
   // per vehicle, so we can size each tween to the real gap between fixes.
   const lastFixAtRef = useRef<Map<string, number>>(new Map());
+  // Last along-route distance shown per vehicle, to keep motion forward-only
+  // (clamps small backward overshoot corrections). Reset when the route changes.
+  const lastAlongRef = useRef<Map<string, number>>(new Map());
   // The currently drawn route as a polyline (so markers can glide along it).
   const routePathRef = useRef<RoutePath | null>(null);
 
@@ -495,6 +504,25 @@ export default function TransitMap({
       // by speed × age). Recomputed each poll so the marker keeps dead-reckoning
       // between the feed's ~30s bursts instead of lagging behind.
       const target = projectForward(v, estEpoch, routePathRef.current);
+      // Keep route motion forward-only: ignore a small backward step (overshoot
+      // correction) by holding the last along-distance. A large drop is a real
+      // reset (new trip / wrong-direction fix) and is allowed through.
+      if (target.along != null && routePathRef.current) {
+        const lastAlong = lastAlongRef.current.get(v.id);
+        if (
+          lastAlong != null &&
+          target.along < lastAlong &&
+          lastAlong - target.along < BACKTRACK_RESET_M
+        ) {
+          const held = routePosAt(routePathRef.current, lastAlong);
+          target.lng = held.lng;
+          target.lat = held.lat;
+          target.along = lastAlong;
+        }
+        lastAlongRef.current.set(v.id, target.along);
+      } else {
+        lastAlongRef.current.delete(v.id);
+      }
       if (existing) {
         const cur = existing.getLngLat();
         const dist = metersBetween(cur.lng, cur.lat, target.lng, target.lat);
@@ -598,6 +626,7 @@ export default function TransitMap({
         byId.delete(id);
         animsRef.current.delete(id);
         lastFixAtRef.current.delete(id);
+        lastAlongRef.current.delete(id);
       }
     }
 
@@ -731,6 +760,7 @@ export default function TransitMap({
     const markers = markersRef.current;
     const anims = animsRef.current;
     const lastFixAt = lastFixAtRef.current;
+    const lastAlong = lastAlongRef.current;
     return () => {
       map.remove();
       mapRef.current = null;
@@ -742,6 +772,7 @@ export default function TransitMap({
       rafRef.current = null;
       anims.clear();
       lastFixAt.clear();
+      lastAlong.clear();
     };
   }, [renderMarkers]);
 
@@ -773,6 +804,9 @@ export default function TransitMap({
           metersBetween(pts[i - 1].lng, pts[i - 1].lat, pts[i].lng, pts[i].lat);
       }
       routePathRef.current = { pts, cum };
+      // Along-distances are specific to this polyline — drop any from a prior
+      // route so forward-only clamping restarts cleanly.
+      lastAlongRef.current.clear();
       const lons = route.shape.map((p) => p.lon);
       const lats = route.shape.map((p) => p.lat);
       map.fitBounds(
@@ -785,6 +819,7 @@ export default function TransitMap({
     } else {
       lineSrc.setData({ type: "FeatureCollection", features: [] });
       routePathRef.current = null;
+      lastAlongRef.current.clear();
     }
 
     stopSrc.setData({
