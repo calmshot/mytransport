@@ -908,18 +908,39 @@ export default function TransitMap({
     const stopSrc = map.getSource("route-stops") as maplibregl.GeoJSONSource | undefined;
     if (!lineSrc || !stopSrc) return;
 
-    if (route && route.shape.length) {
+    const stopFeatures = (route?.stops ?? [])
+      .filter((s) => s.lat != null && s.lon != null)
+      .map((s) => ({
+        type: "Feature" as const,
+        properties: { stopId: s.stopId, name: s.name ?? s.stopId },
+        geometry: {
+          type: "Point" as const,
+          coordinates: [s.lon as number, s.lat as number] as [number, number],
+        },
+      }));
+
+    const haveShape = !!(route && route.shape.length);
+    // Line geometry: the real GTFS shape when present, otherwise a fallback that
+    // connects the ordered stops. Some feeds (e.g. KTMB) ship no shapes, so this
+    // still gives a visible "preview route" line through the stations.
+    const lineCoords: [number, number][] = haveShape
+      ? route!.shape.map((p) => [p.lon, p.lat])
+      : stopFeatures.map((f) => f.geometry.coordinates);
+
+    if (lineCoords.length >= 2) {
       lineSrc.setData({
         type: "Feature",
         properties: {},
-        geometry: {
-          type: "LineString",
-          coordinates: route.shape.map((p) => [p.lon, p.lat]),
-        },
+        geometry: { type: "LineString", coordinates: lineCoords },
       });
-      // Cache the polyline (with cumulative lengths) so vehicle markers can
-      // glide along it between fixes instead of cutting straight across.
-      const pts = route.shape.map((p) => ({ lng: p.lon, lat: p.lat }));
+    } else {
+      lineSrc.setData({ type: "FeatureCollection", features: [] });
+    }
+
+    // Only cache a glide path for a REAL shape; a coarse stop-to-stop fallback
+    // would make on-route vehicle markers cut corners, so leave it unset there.
+    if (haveShape) {
+      const pts = route!.shape.map((p) => ({ lng: p.lon, lat: p.lat }));
       const cum = [0];
       for (let i = 1; i < pts.length; i++) {
         cum[i] =
@@ -927,11 +948,21 @@ export default function TransitMap({
           metersBetween(pts[i - 1].lng, pts[i - 1].lat, pts[i].lng, pts[i].lat);
       }
       routePathRef.current = { pts, cum };
-      // Along-distances are specific to this polyline — drop any from a prior
-      // route so forward-only clamping restarts cleanly.
-      lastAlongRef.current.clear();
-      const lons = route.shape.map((p) => p.lon);
-      const lats = route.shape.map((p) => p.lat);
+    } else {
+      routePathRef.current = null;
+    }
+    // Along-distances are specific to this polyline — drop any from a prior route.
+    lastAlongRef.current.clear();
+
+    stopSrc.setData({ type: "FeatureCollection", features: stopFeatures });
+
+    // Frame the previewed route: its line if it has one, otherwise its stops.
+    const fitCoords: [number, number][] = lineCoords.length
+      ? lineCoords
+      : stopFeatures.map((f) => f.geometry.coordinates);
+    if (fitCoords.length) {
+      const lons = fitCoords.map((c) => c[0]);
+      const lats = fitCoords.map((c) => c[1]);
       map.fitBounds(
         [
           [Math.min(...lons), Math.min(...lats)],
@@ -939,22 +970,7 @@ export default function TransitMap({
         ],
         { padding: 60, maxZoom: 15 },
       );
-    } else {
-      lineSrc.setData({ type: "FeatureCollection", features: [] });
-      routePathRef.current = null;
-      lastAlongRef.current.clear();
     }
-
-    stopSrc.setData({
-      type: "FeatureCollection",
-      features: (route?.stops ?? [])
-        .filter((s) => s.lat != null && s.lon != null)
-        .map((s) => ({
-          type: "Feature",
-          properties: { stopId: s.stopId, name: s.name ?? s.stopId },
-          geometry: { type: "Point", coordinates: [s.lon as number, s.lat as number] },
-        })),
-    });
     // Re-sync markers now that the route geometry changed, so on-route vehicles
     // snap onto the line immediately instead of waiting for the next poll.
     renderMarkers();
