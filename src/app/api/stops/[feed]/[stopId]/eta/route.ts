@@ -30,6 +30,10 @@ const VEH_MAX_PERP_M = 250; // vehicle must be near the shape to count for it
 const STOP_MAX_PERP_M = 150; // stop must lie on the shape
 const PAST_TOLERANCE_M = 60; // allow being slightly past (GPS noise)
 const APPROACH_DEG = 90; // straight-line fallback: heading toward the stop
+// Along-route: the vehicle's heading must agree with the shape's travel
+// direction at its snapped segment, else it's running the OTHER direction (or
+// has passed and would need to loop back) and shouldn't count as approaching.
+const SHAPE_DIR_DEG = 75;
 
 const toRad = (d: number) => (d * Math.PI) / 180;
 
@@ -66,10 +70,11 @@ function cumulative(pts: Pt[]): number[] {
   return cum;
 }
 
-/** Snap a point to a polyline; returns nearest perpendicular distance + the
- *  distance ALONG the line to that nearest point (metres). */
+/** Snap a point to a polyline; returns nearest perpendicular distance, the
+ *  distance ALONG the line to that nearest point (metres), and the index of the
+ *  segment it snapped to (so callers can read the shape's local direction). */
 function snap(pts: Pt[], cum: number[], lat: number, lon: number) {
-  let best = { perp: Infinity, along: 0 };
+  let best = { perp: Infinity, along: 0, seg: 0 };
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
@@ -84,10 +89,18 @@ function snap(pts: Pt[], cum: number[], lat: number, lon: number) {
     t = Math.max(0, Math.min(1, t));
     const perp = Math.hypot(px - t * bx, py - t * by);
     if (perp < best.perp) {
-      best = { perp, along: cum[i] + t * Math.sqrt(len2) };
+      best = { perp, along: cum[i] + t * Math.sqrt(len2), seg: i };
     }
   }
   return best;
+}
+
+/** Forward bearing of a shape's segment (degrees). */
+function segmentBearing(pts: Pt[], seg: number): number | null {
+  const a = pts[seg];
+  const b = pts[seg + 1];
+  if (!a || !b) return null;
+  return bearingTo(a.lat, a.lon, b.lat, b.lon);
 }
 
 /** Like snap, but returns the along-distance at EVERY point where the polyline
@@ -313,6 +326,17 @@ export async function GET(
         continue;
       const vs = snap(meta.pts, meta.cum, v.lat, v.lon);
       if (vs.perp > VEH_MAX_PERP_M) continue;
+      // Direction check: when the vehicle reports a heading, it must be moving
+      // roughly the way this shape runs at the snap point. This rejects a
+      // vehicle that's actually going the OTHER direction (e.g. just departed
+      // this stop on the return leg) and would otherwise look "before" the stop
+      // on the opposite-direction shape and get a bogus short ETA.
+      if (v.bearing != null) {
+        const segBrg = segmentBearing(meta.pts, vs.seg);
+        if (segBrg != null && Math.abs(angleDiff(v.bearing, segBrg)) > SHAPE_DIR_DEG) {
+          continue;
+        }
+      }
       // Distance to the NEXT stop occurrence ahead of the vehicle (handles
       // loop/terminal routes where the stop appears more than once).
       let remaining = Infinity;
