@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Vehicle } from "@/lib/realtime";
+import type { VehicleInfo } from "@/components/TransitMap";
+import VehicleStatus from "@/components/VehicleStatus";
 
 /**
  * Location-based AR view.
@@ -18,12 +20,14 @@ import type { Vehicle } from "@/lib/realtime";
 interface Props {
   vehicles: Vehicle[];
   vehicleType: "rail" | "bus";
+  /** The active feed key (for resolving community conditions in the modal). */
+  feedKey: string;
   /** The user's live position, shared with the rest of the app (map view). */
   pos: { lat: number; lon: number } | null;
   /** Geolocation error message, if any (also shared with the app). */
   geoError?: string | null;
-  /** Open a vehicle's details (route + conditions) — same as a map click. */
-  onVehicleSelect: (vehicle: Vehicle) => void;
+  /** Resolve the next stop (and likely route) for a tapped vehicle. */
+  onVehicleNextStop: (vehicle: Vehicle) => Promise<VehicleInfo | null>;
   onClose: () => void;
 }
 
@@ -79,15 +83,22 @@ function fmtDist(m: number): string {
 export default function ARView({
   vehicles,
   vehicleType,
+  feedKey,
   pos,
   geoError,
-  onVehicleSelect,
+  onVehicleNextStop,
   onClose,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [heading, setHeading] = useState<number | null>(null);
   const [radius, setRadius] = useState(1000);
   const [camError, setCamError] = useState<string | null>(null);
+  // The vehicle whose details modal is open (tapped in AR), plus its resolved
+  // next-stop info — mirrors what the map popup shows on a marker tap.
+  const [selected, setSelected] = useState<Vehicle | null>(null);
+  const [nextStop, setNextStop] = useState<
+    { state: "loading" } | { state: "error" } | { state: "done"; info: VehicleInfo | null }
+  >({ state: "loading" });
 
   // Camera stream.
   useEffect(() => {
@@ -155,6 +166,35 @@ export default function ARView({
     }
   }
 
+  // Resolve the tapped vehicle's next stop (and likely route) for the modal,
+  // exactly like the map popup does on a marker tap.
+  useEffect(() => {
+    if (!selected) return;
+    let alive = true;
+    onVehicleNextStop(selected)
+      .then((info) => {
+        if (alive) setNextStop({ state: "done", info });
+      })
+      .catch(() => {
+        if (alive) setNextStop({ state: "error" });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selected, onVehicleNextStop]);
+
+  // Open the details modal for a tapped vehicle (resets the next-stop fetch).
+  function openVehicle(v: Vehicle) {
+    setNextStop({ state: "loading" });
+    setSelected(v);
+  }
+
+  // Type label: route service class (filled in later) or the unit-code prefix.
+  const typePrefix =
+    vehicleType === "rail" ? (selected?.label ?? "").match(/^[A-Za-z]+/)?.[0] : null;
+  const info = nextStop.state === "done" ? nextStop.info : null;
+  const typeLabel = info?.route?.kind ?? typePrefix ?? null;
+
   const nearby = useMemo(() => {
     if (!pos) return [];
     return vehicles
@@ -202,7 +242,7 @@ export default function ARView({
             <button
               key={v.id}
               type="button"
-              onClick={() => onVehicleSelect(v)}
+              onClick={() => openVehicle(v)}
               data-testid="ar-overlay"
               aria-label={`View details for ${v.routeId ?? v.label ?? v.id}`}
               className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
@@ -280,7 +320,7 @@ export default function ARView({
               <li key={v.id}>
                 <button
                   type="button"
-                  onClick={() => onVehicleSelect(v)}
+                  onClick={() => openVehicle(v)}
                   data-testid="ar-list-item"
                   aria-label={`View details for ${v.routeId ?? v.label ?? v.id}`}
                   className="flex w-full items-center justify-between rounded bg-white/10 px-2 py-2 text-left hover:bg-white/20 md:py-1"
@@ -300,6 +340,97 @@ export default function ARView({
           </ul>
         )}
       </div>
+
+      {/* Vehicle details modal — same info as the map popup (route, type,
+          speed, next stop) plus the community conditions panel. Opens over the
+          camera so the user stays in AR. */}
+      {selected && (
+        <div
+          className="absolute inset-0 z-10 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+          onClick={() => setSelected(null)}
+        >
+          <div
+            role="dialog"
+            aria-label="Vehicle details"
+            data-testid="ar-vehicle-modal"
+            className="w-full max-w-sm rounded-xl bg-white p-4 text-slate-900 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-base font-semibold">
+                <span aria-hidden="true">{glyph} </span>
+                {selected.routeId
+                  ? `Route ${selected.routeId}`
+                  : (selected.label ?? selected.id)}
+              </h2>
+              <button
+                onClick={() => setSelected(null)}
+                aria-label="Close vehicle details"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                ✕
+              </button>
+            </div>
+            {selected.routeId && selected.label && (
+              <p className="text-xs text-slate-500">{selected.label}</p>
+            )}
+
+            <dl className="mt-2 space-y-1 text-sm">
+              {typeLabel && (
+                <div className="flex gap-1">
+                  <dt className="text-slate-500">Type:</dt>
+                  <dd>{typeLabel}</dd>
+                </div>
+              )}
+              {selected.speed != null && (
+                <div className="flex gap-1">
+                  <dt className="text-slate-500">Speed:</dt>
+                  <dd>
+                    {selected.speed > 0
+                      ? `${Math.round(selected.speed)} km/h`
+                      : "stopped"}
+                  </dd>
+                </div>
+              )}
+              <div className="flex gap-1">
+                <dt className="text-slate-500">Next stop:</dt>
+                <dd data-testid="ar-next-stop">
+                  {nextStop.state === "loading"
+                    ? "Finding route…"
+                    : nextStop.state === "error"
+                      ? "Unavailable"
+                      : info?.stop
+                        ? `${info.stop.name ?? info.stop.stopId}${
+                            info.stop.etaMin != null ? ` · ~${info.stop.etaMin} min` : ""
+                          }`
+                        : "Unavailable"}
+                </dd>
+              </div>
+              {info?.route && !selected.routeId && (
+                <div className="flex gap-1">
+                  <dt className="text-slate-500">Route:</dt>
+                  <dd>
+                    {info.route.label}
+                    {info.route.inferred ? " (likely)" : ""}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="mt-3">
+              <VehicleStatus
+                key={`${feedKey}:${selected.id}`}
+                vehicle={{
+                  feedKey,
+                  vehicleId: selected.id,
+                  label: selected.label ?? selected.id,
+                }}
+                onClose={() => setSelected(null)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

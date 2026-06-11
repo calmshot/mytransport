@@ -1749,12 +1749,10 @@ export default function TransitExplorer() {
         <ARView
           vehicles={vehicles}
           vehicleType={activeFeedDef?.type ?? "bus"}
+          feedKey={activeFeed ?? ""}
           pos={userPos}
           geoError={geoError}
-          onVehicleSelect={(v) => {
-            setArOpen(false);
-            openVehicleRoute(v);
-          }}
+          onVehicleNextStop={fetchVehicleNextStop}
           onClose={() => setArOpen(false)}
         />
       )}

@@ -55,7 +55,7 @@ test.describe("AR view", () => {
     await expect(dialog.getByTestId("ar-list-item")).toHaveCount(1);
   });
 
-  test("tapping an AR vehicle opens its details like the map", async ({
+  test("tapping an AR vehicle opens a details modal in AR", async ({
     page,
   }) => {
     await page.getByRole("button", { name: /AR View/ }).click();
@@ -64,18 +64,20 @@ test.describe("AR view", () => {
       timeout: 15_000,
     });
 
-    // Tapping the vehicle loads its route and shows the conditions panel,
-    // exactly like clicking the marker on the map.
-    const routeReq = page.waitForRequest(/\/api\/routes\/ktmb\/KTM1/);
+    // Tapping the vehicle opens a details modal IN AR (it doesn't leave AR).
     await dialog.getByTestId("ar-list-item").first().click();
-    await routeReq;
+    const modal = page.getByTestId("ar-vehicle-modal");
+    await expect(modal).toBeVisible();
+    // AR view stays open behind the modal.
+    await expect(dialog).toBeVisible();
+    // The modal shows the same details as the map popup + conditions panel.
+    await expect(modal).toContainText("Route KTM1");
+    await expect(modal.getByTestId("ar-next-stop")).toContainText("BANK NEGARA");
+    await expect(modal.getByTestId("vehicle-status")).toBeVisible();
 
-    // AR closes to reveal the map details.
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByTestId("vehicle-status")).toContainText(
-      "Conditions on Train 1",
-    );
-    // The selected vehicle is highlighted on the map.
-    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(1);
+    // Closing the modal returns to the AR list (still in AR).
+    await modal.getByRole("button", { name: "Close vehicle details" }).click();
+    await expect(page.getByTestId("ar-vehicle-modal")).toHaveCount(0);
+    await expect(dialog).toBeVisible();
   });
 });
