@@ -83,6 +83,14 @@ export const VEHICLES_BY_FEED: Record<string, typeof KTMB_VEHICLES> = {
 export const SEARCH_RESULT = {
   routes: [
     {
+      feedKey: "ktmb",
+      routeId: "KTM1",
+      shortName: "KTM1",
+      longName: "Seremban Line",
+      type: 2,
+      feedName: "KTMB (Rail)",
+    },
+    {
       feedKey: "prasarana-rapid-bus-kl",
       routeId: "T8510",
       shortName: "T851",
@@ -171,6 +179,15 @@ export const NEARBY_RESULT = {
       lon: 101.686111,
       feedName: "KTMB (Rail)",
       distM: 120,
+    },
+    {
+      feedKey: "ktmb",
+      stopId: "19101",
+      name: "BANK NEGARA",
+      lat: 3.155,
+      lon: 101.693,
+      feedName: "KTMB (Rail)",
+      distM: 300,
     },
     {
       feedKey: "prasarana-rapid-bus-kl",
@@ -348,9 +365,14 @@ export async function setupMocks(page: Page, opts: MockOptions = {}) {
   });
   await page.route("**/api/stops/**", (route) => json(route, STOP_DETAIL));
   // Nearby stops — registered after the broad stops glob so it takes precedence.
-  await page.route("**/api/stops/nearby**", (route) =>
-    json(route, NEARBY_RESULT),
-  );
+  // Honour an optional feed scope (the sidebar passes the active feed).
+  await page.route("**/api/stops/nearby**", (route) => {
+    const feed = new URL(route.request().url()).searchParams.get("feed");
+    if (!feed) return json(route, NEARBY_RESULT);
+    return json(route, {
+      stops: NEARBY_RESULT.stops.filter((s) => s.feedKey === feed),
+    });
+  });
   // ETA route registered last so it takes precedence over the broader stops glob.
   await page.route("**/api/stops/*/*/eta", (route) =>
     json(route, {

@@ -20,6 +20,8 @@ test.describe("Deep links", () => {
     await setupMocks(page);
     await page.goto("/");
 
+    // Search is scoped to the live feed, so browse Rapid Bus KL first.
+    await page.locator("select").selectOption("prasarana-rapid-bus-kl");
     await page.getByPlaceholder("Search routes or stops…").fill("t851");
     await page.getByTestId("route-result").first().click();
 

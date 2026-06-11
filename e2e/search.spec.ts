@@ -23,15 +23,33 @@ test.describe("Search", () => {
     await expect(page.getByText("Routes", { exact: true })).toBeVisible();
     await expect(page.getByText("Stops", { exact: true })).toBeVisible();
 
-    // Route result from fixtures.
-    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
-    // Stop result(s) from fixtures.
+    // Results are scoped to the active feed (default KTMB): its route + stop
+    // appear, and the Rapid Bus route from another feed does NOT.
+    await expect(page.getByText("Seremban Line")).toBeVisible();
     await expect(page.getByText("KL SENTRAL").first()).toBeVisible();
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
+  });
+
+  test("search results follow the selected live feed", async ({ page }) => {
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    // Default feed (KTMB): its route shows, the bus route does not.
+    await expect(page.getByText("Seremban Line")).toBeVisible();
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
+
+    // Switch the live feed to Rapid Bus KL → results re-scope to that feed.
+    await page.locator("select").selectOption("prasarana-rapid-bus-kl");
+    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+    await expect(page.getByText("Seremban Line")).toHaveCount(0);
+    // BANK NEGARA (KTMB-only stop) is no longer offered either.
+    await expect(page.getByText("BANK NEGARA")).toHaveCount(0);
   });
 
   test("clicking a route result requests route detail and sets the active feed", async ({
     page,
   }) => {
+    // Browse the Rapid Bus KL feed so its route is in scope.
+    await page.locator("select").selectOption("prasarana-rapid-bus-kl");
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");
     await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
@@ -40,7 +58,7 @@ test.describe("Search", () => {
     await page.getByRole("button", { name: /KL Sentral ~ Parlimen/ }).click();
     await routeReq;
 
-    // Route belongs to the Rapid Bus KL feed, so the active feed switches to it.
+    // Route belongs to the Rapid Bus KL feed, so the active feed stays on it.
     await expect(page.locator("select")).toHaveValue("prasarana-rapid-bus-kl");
   });
 
@@ -406,10 +424,10 @@ test.describe("Search", () => {
   test("clearing the query removes results", async ({ page }) => {
     const input = page.getByPlaceholder("Search routes or stops…");
     await input.fill("kl sentral");
-    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+    await expect(page.getByText("Seremban Line")).toBeVisible();
 
     await input.fill("");
-    await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
+    await expect(page.getByText("Seremban Line")).toHaveCount(0);
   });
 
   test("shows a hint and remembers recently opened items", async ({ page }) => {
@@ -506,15 +524,35 @@ test.describe("Search", () => {
     const nearby = page.getByTestId("nearby");
     await expect(nearby).toBeVisible();
     const items = nearby.getByTestId("nearby-item");
+    // Scoped to the active feed (default KTMB): only its two stops.
     await expect(items).toHaveCount(2);
     await expect(items.first()).toContainText("KL SENTRAL");
     await expect(items.first()).toContainText("120 m");
+    // The Rapid Bus stop from another feed is excluded.
+    await expect(nearby.getByText("MUZIUM NEGARA")).toHaveCount(0);
 
     // Tapping a nearby stop opens its details.
     await items.first().click();
     await expect(
       page.getByRole("heading", { name: "KL SENTRAL" }),
     ).toBeVisible();
+  });
+
+  test("stops near me follow the selected live feed", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["geolocation"]);
+    await context.setGeolocation({ latitude: 3.134, longitude: 101.686 });
+
+    // Browse the Rapid Bus KL feed → near-me returns only that feed's stop.
+    await page.locator("select").selectOption("prasarana-rapid-bus-kl");
+    await page.getByTestId("near-me").click();
+
+    const items = page.getByTestId("nearby").getByTestId("nearby-item");
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toContainText("MUZIUM NEGARA");
+    await expect(page.getByText("KL SENTRAL")).toHaveCount(0);
   });
 
   test("the clear button empties the search box and results", async ({
@@ -525,11 +563,11 @@ test.describe("Search", () => {
     await expect(page.getByTestId("clear-search")).toHaveCount(0);
 
     await input.fill("kl sentral");
-    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+    await expect(page.getByText("Seremban Line")).toBeVisible();
 
     await page.getByTestId("clear-search").click();
     await expect(input).toHaveValue("");
-    await expect(page.getByText("KL Sentral ~ Parlimen")).toHaveCount(0);
+    await expect(page.getByText("Seremban Line")).toHaveCount(0);
     await expect(page.getByTestId("clear-search")).toHaveCount(0);
   });
 

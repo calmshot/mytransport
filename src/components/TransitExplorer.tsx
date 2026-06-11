@@ -534,8 +534,11 @@ export default function TransitExplorer() {
       async (pos) => {
         const { latitude, longitude } = pos.coords;
         try {
+          const feedParam = activeFeed
+            ? `&feed=${encodeURIComponent(activeFeed)}`
+            : "";
           const res = await fetch(
-            `/api/stops/nearby?lat=${latitude}&lon=${longitude}`,
+            `/api/stops/nearby?lat=${latitude}&lon=${longitude}${feedParam}`,
           );
           const data = await res.json();
           const list = (data.stops ?? []) as (StopResult & {
@@ -732,7 +735,8 @@ export default function TransitExplorer() {
     return () => clearInterval(i);
   }, []);
 
-  // Debounced search.
+  // Debounced search, scoped to the selected live feed so results match the
+  // service the user is browsing (e.g. only Bus MRT Feeder stops/routes).
   useEffect(() => {
     const t = setTimeout(async () => {
       if (q.trim().length < 2) {
@@ -742,7 +746,12 @@ export default function TransitExplorer() {
       }
       setSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const feedParam = activeFeed
+          ? `&feed=${encodeURIComponent(activeFeed)}`
+          : "";
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(q)}${feedParam}`,
+        );
         const data = await res.json();
         setRouteResults(data.routes ?? []);
         setStopResults(data.stops ?? []);
@@ -751,7 +760,7 @@ export default function TransitExplorer() {
       }
     }, 300);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, activeFeed]);
 
   // Switch the active feed and immediately clear stale markers/route overlay.
   function selectFeed(feedKey: string, clearOverlays = false) {

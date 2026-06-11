@@ -39,10 +39,11 @@ for (const vp of VIEWPORTS) {
     await expectNoHOverflow(page, `${vp.name} home`);
 
     await page.getByPlaceholder("Search routes or stops…").fill("kl sentral");
-    await expect(page.getByText("KL Sentral ~ Parlimen")).toBeVisible();
+    // Results are scoped to the default (KTMB) feed.
+    await expect(page.getByText("Seremban Line")).toBeVisible();
     await expectNoHOverflow(page, `${vp.name} search`);
 
-    await page.getByRole("button", { name: /KL Sentral ~ Parlimen/ }).click();
+    await page.getByRole("button", { name: /Seremban Line/ }).click();
     await expectNoHOverflow(page, `${vp.name} route`);
 
     await page.getByRole("button", { name: /KL SENTRAL/ }).first().click();
