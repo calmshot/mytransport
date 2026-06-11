@@ -141,10 +141,14 @@ test.describe("Search", () => {
     await expect(
       page.getByRole("heading", { name: "KL SENTRAL" }),
     ).toBeVisible();
+    // The approaching vehicle is highlighted on the map.
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(1);
 
     // Tapping the active row again toggles the preview off.
     await preview.click();
     await expect(preview).toContainText("View route");
+    // …and clears the map highlight.
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(0);
   });
 
   test("two directions of one route preview independently", async ({ page }) => {

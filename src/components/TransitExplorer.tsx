@@ -341,6 +341,11 @@ export default function TransitExplorer() {
   // same key the ETA endpoint dedupes on) so two directions of one route — or
   // several routes at a busy stop — each highlight independently.
   const [previewedEtaKey, setPreviewedEtaKey] = useState<string | null>(null);
+  // The approaching vehicle highlighted on the map from a stop's live-ETA list
+  // (separate from `selectedVehicle`, which also opens the conditions panel).
+  const [previewedVehicleId, setPreviewedVehicleId] = useState<string | null>(
+    null,
+  );
   // Approximate "live flow" for the route currently drawn on the map (from the
   // route endpoint), or null when no route is shown.
   const [routeFlow, setRouteFlow] = useState<{
@@ -816,17 +821,20 @@ export default function TransitExplorer() {
     routeId: string,
     headsign: string | null,
     shapeId?: string | null,
+    vehicleId?: string | null,
   ) {
     if (!activeFeed) return;
     const key = `${routeId}|${headsign ?? ""}`;
     if (previewedEtaKey === key) {
       setPreviewedEtaKey(null);
+      setPreviewedVehicleId(null);
       setRoute(null);
       setRouteView(null);
       setRouteFlow(null);
       return;
     }
     setPreviewedEtaKey(key);
+    setPreviewedVehicleId(vehicleId ?? null);
     setMapLoading(t("loading.route"));
     try {
       // A shape pins the exact direction; without one we draw a representative trip.
@@ -878,6 +886,7 @@ export default function TransitExplorer() {
   ) {
     setStopEtas([]); // clear any previous stop's live ETAs
     setPreviewedEtaKey(null); // reset any route preview from a prior stop
+    setPreviewedVehicleId(null);
     try {
       const res = await fetch(
         `/api/stops/${encodeURIComponent(feedKey)}/${encodeURIComponent(stopId)}`,
@@ -1507,7 +1516,7 @@ export default function TransitExplorer() {
                         data-testid="eta-row"
                       >
                         <button
-                          onClick={() => previewEtaRoute(e.routeId, e.headsign ?? null, e.shapeId ?? null)}
+                          onClick={() => previewEtaRoute(e.routeId, e.headsign ?? null, e.shapeId ?? null, e.vehicleId ?? null)}
                           data-testid="eta-preview"
                           aria-label={`Preview route ${e.label}${e.headsign ? ` toward ${e.headsign}` : ""} on the map`}
                           aria-pressed={active}
@@ -1620,7 +1629,7 @@ export default function TransitExplorer() {
           route={route}
           selectedStop={selectedStop}
           onVehicleClick={openVehicleRoute}
-          selectedVehicleId={selectedVehicle?.vehicleId ?? null}
+          selectedVehicleId={selectedVehicle?.vehicleId ?? previewedVehicleId}
           onVehicleNextStop={fetchVehicleNextStop}
           onVehicleStatus={fetchVehicleStatus}
           onRouteStopClick={openRouteStop}
