@@ -41,6 +41,8 @@ const STR: Record<string, string> = {
     "Next arrivals · today's scheduled service (not live GPS); holidays not applied.",
   "stop.arrivalsNote.unfiltered":
     "Next arrivals · scheduled (not live GPS); may include other service days.",
+  "stop.arrivalsNote.headway":
+    "Next trains · estimated from the published frequency (headway) timetable, not live GPS.",
   "eta.heading": "Live · approaching — tap to preview route",
   "eta.view": "View route",
   "eta.showing": "Showing route — tap to hide",

@@ -76,6 +76,7 @@ interface StopInfo {
   stop: { stopId: string; name: string | null; lat: number | null; lon: number | null };
   now: string;
   serviceFiltered?: boolean;
+  headwayBased?: boolean;
   routes?: {
     routeId: string;
     shortName: string | null;
@@ -1648,9 +1649,11 @@ export default function TransitExplorer() {
               </ul>
             )}
             <p className="mt-2 text-[10px] text-slate-400">
-              {stopInfo.serviceFiltered
-                ? t("stop.arrivalsNote.filtered")
-                : t("stop.arrivalsNote.unfiltered")}
+              {stopInfo.headwayBased
+                ? t("stop.arrivalsNote.headway")
+                : stopInfo.serviceFiltered
+                  ? t("stop.arrivalsNote.filtered")
+                  : t("stop.arrivalsNote.unfiltered")}
             </p>
           </div>
         )}

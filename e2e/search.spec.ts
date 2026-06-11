@@ -277,6 +277,50 @@ test.describe("Search", () => {
     ).toHaveCount(0);
   });
 
+  test("a headway-based (metro) stop shows next-train timings and a note", async ({
+    page,
+  }) => {
+    // Simulate Rapid Rail KL: the API expands frequencies.txt into concrete
+    // upcoming departures and flags the stop as headwayBased.
+    await page.route(
+      (url) =>
+        /\/api\/stops\/[^/]+\/[^/]+$/.test(url.pathname) &&
+        !url.pathname.endsWith("/eta"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            feedKey: "ktmb",
+            feedName: "Rapid Rail KL (LRT/MRT/Monorail)",
+            stop: { feedKey: "ktmb", stopId: "19100", name: "KL SENTRAL", lat: 3.134167, lon: 101.686111 },
+            now: "12:00:00",
+            serviceFiltered: true,
+            headwayBased: true,
+            routes: [{ feedKey: "ktmb", routeId: "AGL", shortName: "AGL", longName: "Ampang Line", type: 1, color: null }],
+            departures: [
+              { tripId: "AGL_w_0", arrival: "12:03:00", departure: "12:03:00", routeId: "AGL", headsign: "Sentul Timur", route: { shortName: "AGL", longName: "Ampang Line" } },
+              { tripId: "AGL_w_0", arrival: "12:06:00", departure: "12:06:00", routeId: "AGL", headsign: "Sentul Timur", route: { shortName: "AGL", longName: "Ampang Line" } },
+              { tripId: "AGL_w_0", arrival: "12:09:00", departure: "12:09:00", routeId: "AGL", headsign: "Sentul Timur", route: { shortName: "AGL", longName: "Ampang Line" } },
+            ],
+          }),
+        }),
+    );
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page.getByRole("button", { name: /KL SENTRAL/ }).first().click();
+
+    // Expanded headway departures appear with live countdowns…
+    const rows = page.getByTestId("departure-row");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText(/in \d+ min/);
+    // …and the panel explains these are frequency/headway estimates.
+    await expect(
+      page.getByText(/frequency \(headway\) timetable/i),
+    ).toBeVisible();
+  });
+
   test("departure rows show the route code, not the internal route_id", async ({
     page,
   }) => {

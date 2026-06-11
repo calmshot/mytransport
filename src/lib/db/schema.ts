@@ -111,3 +111,24 @@ export const calendar = pgTable(
   },
   (t) => [primaryKey({ columns: [t.feedKey, t.serviceId] })],
 );
+
+/**
+ * GTFS frequencies.txt: headway-based service. Each row says a template trip
+ * repeats every `headwaySecs` between `startTime` and `endTime`. Metro/LRT feeds
+ * (e.g. Rapid Rail KL) use this instead of enumerating every trip in stop_times,
+ * so we expand it at query time to produce concrete stop departures.
+ */
+export const frequencies = pgTable(
+  "frequencies",
+  {
+    feedKey: text("feed_key").notNull(),
+    tripId: text("trip_id").notNull(),
+    startTime: text("start_time").notNull(),
+    endTime: text("end_time"),
+    headwaySecs: integer("headway_secs"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.feedKey, t.tripId, t.startTime] }),
+    index("frequencies_trip_idx").on(t.feedKey, t.tripId),
+  ],
+);

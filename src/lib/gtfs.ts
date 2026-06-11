@@ -91,3 +91,48 @@ export function secOfDay(t: string | null | undefined): number | null {
   if ([h, m, s].some((n) => Number.isNaN(n))) return null;
   return h * 3600 + m * 60 + (s || 0);
 }
+
+/** Seconds-since-midnight → zero-padded "HH:MM:SS" (hours may exceed 24). */
+export function hmsOfSec(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(h)}:${p(m)}:${p(s)}`;
+}
+
+/** A headway window from frequencies.txt, in seconds-since-midnight. */
+export interface FrequencyWindow {
+  startSec: number;
+  endSec: number;
+  headwaySec: number;
+}
+
+/**
+ * Expand a headway-based (frequencies.txt) trip into concrete departure times
+ * (seconds since midnight) for one stop, keeping only those within
+ * [fromSec, toSec]. `stopOffsetSec` is the stop's departure minus the trip's
+ * first-stop departure in the template, so each replicated trip (starting every
+ * `headwaySec` from `startSec`) reaches this stop at `start + offset`.
+ */
+export function expandFrequencyTimes(
+  stopOffsetSec: number,
+  windows: FrequencyWindow[],
+  fromSec: number,
+  toSec: number,
+  max = 40,
+): number[] {
+  const out: number[] = [];
+  const sorted = [...windows].sort((a, b) => a.startSec - b.startSec);
+  for (const w of sorted) {
+    if (w.headwaySec <= 0 || w.endSec <= w.startSec) continue;
+    for (let s = w.startSec; s < w.endSec; s += w.headwaySec) {
+      const actual = s + stopOffsetSec;
+      if (actual < fromSec) continue;
+      if (actual > toSec) break; // ascending within a window
+      out.push(actual);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}

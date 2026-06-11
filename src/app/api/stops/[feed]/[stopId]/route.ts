@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { stops, stopTimes, trips, routes, calendar } from "@/lib/db/schema";
+import { stops, stopTimes, trips, routes, calendar, frequencies } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
 import { and, eq, inArray, asc } from "drizzle-orm";
-import { activeServiceIds, malaysiaNow } from "@/lib/gtfs";
+import {
+  activeServiceIds,
+  malaysiaNow,
+  secOfDay,
+  hmsOfSec,
+  expandFrequencyTimes,
+  type FrequencyWindow,
+} from "@/lib/gtfs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,7 +84,90 @@ export async function GET(
     .orderBy(asc(stopTimes.departure))
     .limit(200);
 
-  const routeIds = [...new Set(departures.map((d) => d.routeId))];
+  // Headway-based feeds (metro/LRT, e.g. Rapid Rail KL) only ship template
+  // trips in stop_times plus a frequencies.txt. Expand those templates into
+  // concrete upcoming departures so the stop shows real "next train" timings.
+  let resolved = departures;
+  let headwayBased = false;
+  const tripIds = [...new Set(departures.map((d) => d.tripId))];
+  if (tripIds.length) {
+    const freqRows = await db
+      .select()
+      .from(frequencies)
+      .where(
+        and(
+          eq(frequencies.feedKey, feedKey),
+          inArray(frequencies.tripId, tripIds),
+        ),
+      );
+    if (freqRows.length) {
+      headwayBased = true;
+      const winByTrip = new Map<string, FrequencyWindow[]>();
+      for (const f of freqRows) {
+        const startSec = secOfDay(f.startTime);
+        const endSec = secOfDay(f.endTime);
+        if (startSec == null || endSec == null || !f.headwaySecs) continue;
+        const arr = winByTrip.get(f.tripId) ?? [];
+        arr.push({ startSec, endSec, headwaySec: f.headwaySecs });
+        winByTrip.set(f.tripId, arr);
+      }
+
+      // First-stop departure per frequency trip (to phase the offsets).
+      const freqTripIds = [...winByTrip.keys()];
+      const firstSecByTrip = new Map<string, number>();
+      if (freqTripIds.length) {
+        const allStops = await db
+          .select({
+            tripId: stopTimes.tripId,
+            seq: stopTimes.seq,
+            arrival: stopTimes.arrival,
+            departure: stopTimes.departure,
+          })
+          .from(stopTimes)
+          .where(
+            and(
+              eq(stopTimes.feedKey, feedKey),
+              inArray(stopTimes.tripId, freqTripIds),
+            ),
+          );
+        const firstSeqByTrip = new Map<string, number>();
+        for (const r of allStops) {
+          const sec = secOfDay(r.departure ?? r.arrival);
+          if (sec == null) continue;
+          const seq = firstSeqByTrip.get(r.tripId);
+          if (seq == null || r.seq < seq) {
+            firstSeqByTrip.set(r.tripId, r.seq);
+            firstSecByTrip.set(r.tripId, sec);
+          }
+        }
+      }
+
+      const nowSec = secOfDay(nowStr) ?? 0;
+      const fromSec = nowSec - 60; // include a just-departed/"due" train
+      const toSec = nowSec + 3 * 3600; // next 3 hours
+      const expanded: typeof departures = [];
+      for (const d of departures) {
+        const wins = winByTrip.get(d.tripId);
+        const first = firstSecByTrip.get(d.tripId);
+        const stopSec = secOfDay(d.departure ?? d.arrival);
+        if (!wins || first == null || stopSec == null) {
+          expanded.push(d); // not headway-based — keep the literal time
+          continue;
+        }
+        const offset = stopSec - first;
+        for (const sec of expandFrequencyTimes(offset, wins, fromSec, toSec)) {
+          const hms = hmsOfSec(sec);
+          expanded.push({ ...d, arrival: hms, departure: hms });
+        }
+      }
+      expanded.sort(
+        (a, b) => (secOfDay(a.departure) ?? 0) - (secOfDay(b.departure) ?? 0),
+      );
+      resolved = expanded;
+    }
+  }
+
+  const routeIds = [...new Set(resolved.map((d) => d.routeId))];
   const routeRows = routeIds.length
     ? await db
         .select()
@@ -92,8 +182,9 @@ export async function GET(
     stop,
     now: nowStr,
     serviceFiltered,
+    headwayBased,
     routes: routeRows,
-    departures: departures.map((d) => ({
+    departures: resolved.map((d) => ({
       ...d,
       route: routeById.get(d.routeId) ?? null,
     })),

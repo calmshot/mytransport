@@ -265,6 +265,12 @@ clear button, geolocation, AR view, and responsive layout.
   traffic provider.
 - Stop departures are filtered to **today's service** via the GTFS `calendar`.
   `calendar_dates` exceptions (public holidays) are **not yet loaded**.
+- **Headway (frequency) schedules** — metro/LRT feeds (e.g. Rapid Rail
+  KL: LRT/MRT/Monorail) don't enumerate every trip in `stop_times`; they ship a
+  `frequencies.txt` (a template trip + a headway per time window). The ETL loads
+  it and the stop API expands it on the fly into concrete upcoming "next train"
+  times, labelled as headway estimates. (Run `npm run db:push` after pulling, to
+  create the new `frequencies` table, then re-run `npm run etl <feed>`.)
 - Free Postgres storage is finite; `stop_times` (especially RapidKL) is the main
   consumer. Prune to active services if you hit limits.
 

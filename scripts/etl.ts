@@ -62,6 +62,9 @@ async function chunkedInsert<T extends Record<string, unknown>>(
 
 async function wipeFeed(feedKey: string) {
   await db.delete(schema.stopTimes).where(eq(schema.stopTimes.feedKey, feedKey));
+  await db
+    .delete(schema.frequencies)
+    .where(eq(schema.frequencies.feedKey, feedKey));
   await db.delete(schema.trips).where(eq(schema.trips.feedKey, feedKey));
   await db.delete(schema.shapes).where(eq(schema.shapes.feedKey, feedKey));
   await db.delete(schema.routes).where(eq(schema.routes.feedKey, feedKey));
@@ -136,9 +139,29 @@ async function loadFeed(feed: FeedDef) {
     endDate: str(r.end_date),
   }));
 
+  // Headway-based service (metro/LRT). De-dupe on (trip_id, start_time) since
+  // that's our composite key.
+  const seenFreq = new Set<string>();
+  const frequencies = readCsv(zip, "frequencies.txt")
+    .map((r) => ({
+      feedKey,
+      tripId: r.trip_id,
+      startTime: r.start_time,
+      endTime: str(r.end_time),
+      headwaySecs: num(r.headway_secs),
+    }))
+    .filter((f) => {
+      if (!f.tripId || !f.startTime) return false;
+      const k = `${f.tripId}|${f.startTime}`;
+      if (seenFreq.has(k)) return false;
+      seenFreq.add(k);
+      return true;
+    });
+
   console.log(
     `[${feedKey}] parsed routes=${routes.length} stops=${stops.length} ` +
-      `trips=${trips.length} stop_times=${stopTimes.length} shapes=${shapes.length}`,
+      `trips=${trips.length} stop_times=${stopTimes.length} shapes=${shapes.length} ` +
+      `frequencies=${frequencies.length}`,
   );
 
   await wipeFeed(feedKey);
@@ -148,6 +171,7 @@ async function loadFeed(feed: FeedDef) {
   await chunkedInsert(schema.stopTimes, stopTimes);
   await chunkedInsert(schema.shapes, shapes);
   await chunkedInsert(schema.calendar, calendar);
+  await chunkedInsert(schema.frequencies, frequencies);
   console.log(`[${feedKey}] done.`);
 }
 
