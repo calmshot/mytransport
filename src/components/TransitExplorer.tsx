@@ -808,7 +808,10 @@ export default function TransitExplorer() {
   async function openVehicleRoute(v: Vehicle) {
     if (!activeFeed) return;
     // Show the community status panel for any clicked vehicle (even ones with
-    // no static route to draw).
+    // no static route to draw). This marker tap now owns the map highlight, so
+    // clear any schedule-preview selection that would otherwise shadow it.
+    setPreviewedEtaKey(null);
+    setPreviewedVehicleId(null);
     setSelectedVehicle({
       feedKey: activeFeed,
       vehicleId: v.id,
@@ -867,6 +870,9 @@ export default function TransitExplorer() {
     }
     setPreviewedEtaKey(key);
     setPreviewedVehicleId(vehicleId ?? null);
+    // The schedule preview now drives the map highlight, so drop any vehicle
+    // selected from a marker tap (otherwise it would shadow this one).
+    setSelectedVehicle(null);
     setMapLoading(t("loading.route"));
     try {
       // A shape pins the exact direction; without one we draw a representative trip.

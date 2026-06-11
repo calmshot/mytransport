@@ -193,6 +193,90 @@ test.describe("Search", () => {
     await expect(rows.first()).toContainText("View route");
   });
 
+  test("switching live-ETA previews moves the map highlight to the new vehicle", async ({
+    page,
+  }) => {
+    // Two approaching vehicles at the stop, each a marker on the map (T001, T002).
+    await page.route("**/api/stops/*/*/eta", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          feedKey: "ktmb",
+          stopId: "19100",
+          etas: [
+            { routeId: "KTM1", label: "KTM1", headsign: "Pulau Sebang", vehicleId: "T001", distM: 800, etaMin: 3, shapeId: "shp_south" },
+            { routeId: "KTM2", label: "KTM2", headsign: "Padang Besar", vehicleId: "T002", distM: 1500, etaMin: 6, shapeId: "shp_north" },
+          ],
+        }),
+      }),
+    );
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page.getByRole("button", { name: /KL SENTRAL/ }).first().click();
+
+    const rows = page.getByTestId("eta-preview");
+    await expect(rows).toHaveCount(2);
+
+    // First preview highlights its vehicle (T001).
+    await rows.first().click();
+    await expect(
+      page.locator('.veh-marker.veh-selected[data-vehicle-id="T001"]'),
+    ).toHaveCount(1);
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(1);
+
+    // Switching to the other preview moves the highlight to its vehicle (T002).
+    await rows.nth(1).click();
+    await expect(
+      page.locator('.veh-marker.veh-selected[data-vehicle-id="T002"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('.veh-marker.veh-selected[data-vehicle-id="T001"]'),
+    ).toHaveCount(0);
+    await expect(page.locator(".veh-marker.veh-selected")).toHaveCount(1);
+  });
+
+  test("a schedule preview re-highlights even after a marker was selected", async ({
+    page,
+  }) => {
+    // Regression: tapping a vehicle marker sets a "selected vehicle" that used to
+    // shadow later schedule previews, so the highlight got stuck on the first one.
+    await page.route("**/api/stops/*/*/eta", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          feedKey: "ktmb",
+          stopId: "19100",
+          etas: [
+            { routeId: "KTM2", label: "KTM2", headsign: "Padang Besar", vehicleId: "T002", distM: 1500, etaMin: 6, shapeId: "shp_north" },
+          ],
+        }),
+      }),
+    );
+
+    // Select a vehicle by tapping its marker (this sets the shadowing state).
+    await page.locator('.veh-marker[data-vehicle-id="T001"]').click();
+    await expect(
+      page.locator('.veh-marker.veh-selected[data-vehicle-id="T001"]'),
+    ).toHaveCount(1);
+
+    // Now open a stop and preview a DIFFERENT approaching vehicle.
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("kl sentral");
+    await page.getByRole("button", { name: /KL SENTRAL/ }).first().click();
+    await page.getByTestId("eta-preview").first().click();
+
+    // The highlight moves to the previewed vehicle (T002), not stuck on T001.
+    await expect(
+      page.locator('.veh-marker.veh-selected[data-vehicle-id="T002"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('.veh-marker.veh-selected[data-vehicle-id="T001"]'),
+    ).toHaveCount(0);
+  });
+
   test("departure rows show the route code, not the internal route_id", async ({
     page,
   }) => {

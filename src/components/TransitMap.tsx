@@ -611,6 +611,7 @@ export default function TransitMap({
         }
         const el = document.createElement("div");
         el.className = "veh-marker";
+        el.dataset.vehicleId = v.id;
         const inner = document.createElement("div");
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
