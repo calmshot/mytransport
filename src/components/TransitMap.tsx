@@ -184,7 +184,7 @@ function projectForward(
   v: Vehicle,
   estEpochMs: number,
   route: RoutePath | null,
-): { lng: number; lat: number; along: number | null } {
+): { lng: number; lat: number; along: number | null; heading: number | null } {
   const spd = v.speed; // km/h (data.gov.my feeds report km/h)
   const brg = v.bearing;
   if (
@@ -194,24 +194,28 @@ function projectForward(
     brg === 0 ||
     v.timestamp == null
   ) {
-    return { lng: v.lon, lat: v.lat, along: null };
+    return { lng: v.lon, lat: v.lat, along: null, heading: null };
   }
   const ageSec = Math.min(
     Math.max(estEpochMs / 1000 - v.timestamp, 0),
     PROJ_MAX_AGE_S,
   );
   const dist = Math.min((spd / 3.6) * ageSec * PROJ_UNDERSHOOT, PROJ_MAX_M);
-  if (dist < 1) return { lng: v.lon, lat: v.lat, along: null };
+  if (dist < 1) return { lng: v.lon, lat: v.lat, along: null, heading: null };
 
   // Prefer advancing along the drawn route so the dot never leaves the line.
   if (route && route.pts.length >= 2) {
     const snap = snapToPath(route, v.lon, v.lat);
     if (snap.perp <= VEH_ON_ROUTE_PERP_M) {
       // Travel direction = whichever way along the route matches the heading.
-      const fwd = headingDelta(brg, routeHeadingAt(route, snap.along)) <= 90;
+      const routeHdg = routeHeadingAt(route, snap.along);
+      const fwd = headingDelta(brg, routeHdg) <= 90;
       const along = snap.along + (fwd ? dist : -dist);
       const p = routePosAt(route, along);
-      return { lng: p.lng, lat: p.lat, along };
+      // Arrow follows the route's direction of travel (so it matches the motion
+      // along the line, not the noisy raw GPS bearing).
+      const heading = ((fwd ? routeHdg : routeHdg + 180) % 360 + 360) % 360;
+      return { lng: p.lng, lat: p.lat, along, heading };
     }
   }
 
@@ -230,7 +234,12 @@ function projectForward(
       Math.sin(br) * Math.sin(dr) * Math.cos(lat1),
       Math.cos(dr) - Math.sin(lat1) * Math.sin(lat2),
     );
-  return { lng: (lon2 * 180) / Math.PI, lat: (lat2 * 180) / Math.PI, along: null };
+  return {
+    lng: (lon2 * 180) / Math.PI,
+    lat: (lat2 * 180) / Math.PI,
+    along: null,
+    heading: brg,
+  };
 }
 
 /** A drawn route's polyline plus cumulative metre distances, cached for tweening. */
@@ -558,7 +567,7 @@ export default function TransitMap({
           }
           lastFixAtRef.current.set(v.id, nowMs);
         }
-        applyHeading(existing.getElement(), v.bearing, vt);
+        applyHeading(existing.getElement(), target.heading ?? v.bearing, vt);
       } else {
         const el = document.createElement("div");
         el.className = "veh-marker";
@@ -566,7 +575,7 @@ export default function TransitMap({
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
         el.appendChild(inner);
-        applyHeading(el, v.bearing, vt);
+        applyHeading(el, target.heading ?? v.bearing, vt);
         el.addEventListener("click", () => {
           const current = vehByIdRef.current.get(v.id);
           if (!current) return;
