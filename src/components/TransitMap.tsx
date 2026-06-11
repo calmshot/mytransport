@@ -542,30 +542,30 @@ export default function TransitMap({
       seen.add(v.id);
       byId.set(v.id, v);
       const existing = markers.get(v.id);
-      // Target = the vehicle's estimated CURRENT position (fix projected forward
-      // by speed × age). Recomputed each poll so the marker keeps dead-reckoning
-      // between the feed's ~30s bursts instead of lagging behind.
-      const target = projectForward(v, estEpoch, routePathRef.current);
-      // Keep route motion forward-only: ignore a small backward step (overshoot
-      // correction) by holding the last along-distance. A large drop is a real
-      // reset (new trip / wrong-direction fix) and is allowed through.
-      if (target.along != null && routePathRef.current) {
-        const lastAlong = lastAlongRef.current.get(v.id);
-        if (
-          lastAlong != null &&
-          target.along < lastAlong &&
-          lastAlong - target.along < BACKTRACK_RESET_M
-        ) {
-          const held = routePosAt(routePathRef.current, lastAlong);
-          target.lng = held.lng;
-          target.lat = held.lat;
-          target.along = lastAlong;
-        }
-        lastAlongRef.current.set(v.id, target.along);
-      } else {
-        lastAlongRef.current.delete(v.id);
-      }
       if (existing) {
+        // Target = the vehicle's estimated CURRENT position (its fix projected
+        // forward / snapped onto the drawn route). Recomputed each poll so the
+        // marker keeps dead-reckoning between the feed's ~30s bursts.
+        const target = projectForward(v, estEpoch, routePathRef.current);
+        // Keep route motion forward-only: ignore a small backward step (overshoot
+        // correction) by holding the last along-distance. A large drop is a real
+        // reset (new trip / wrong-direction fix) and is allowed through.
+        if (target.along != null && routePathRef.current) {
+          const lastAlong = lastAlongRef.current.get(v.id);
+          if (
+            lastAlong != null &&
+            target.along < lastAlong &&
+            lastAlong - target.along < BACKTRACK_RESET_M
+          ) {
+            const held = routePosAt(routePathRef.current, lastAlong);
+            target.lng = held.lng;
+            target.lat = held.lat;
+            target.along = lastAlong;
+          }
+          lastAlongRef.current.set(v.id, target.along);
+        } else {
+          lastAlongRef.current.delete(v.id);
+        }
         const cur = existing.getLngLat();
         const dist = metersBetween(cur.lng, cur.lat, target.lng, target.lat);
         const nowMs = performance.now();
@@ -608,7 +608,7 @@ export default function TransitMap({
         inner.className = `veh-icon veh-${vt}`;
         inner.innerHTML = GLYPH[vt];
         el.appendChild(inner);
-        applyHeading(el, target.heading ?? v.bearing, vt, mapBearing);
+        applyHeading(el, v.bearing, vt, mapBearing);
         el.addEventListener("click", () => {
           const current = vehByIdRef.current.get(v.id);
           if (!current) return;
@@ -658,8 +658,11 @@ export default function TransitMap({
               .catch(() => {});
           }
         });
+        // First appearance: place the marker at the vehicle's REPORTED location
+        // (snap to where the feed says it is now). Dead-reckoning / route-snapping
+        // only kicks in on subsequent updates, once there's a reference point.
         const marker = new maplibregl.Marker({ element: el })
-          .setLngLat([target.lng, target.lat])
+          .setLngLat([v.lon, v.lat])
           .setPopup(
             new maplibregl.Popup({ offset: 12 }).setHTML(
               vehiclePopupHtml(v, vt),
