@@ -33,6 +33,7 @@ const STR: Record<string, string> = {
   "guide.aria": "Open user guide",
   "guide.title": "How to use this app",
   "stop.nextArrivals": "next arrivals",
+  "stop.next": "Next",
   "stop.clear": "Clear stop",
   "stop.openMaps": "Open in Maps",
   "stop.routesHere": "Routes serving this stop",

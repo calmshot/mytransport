@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { stops, stopTimes, trips, routes, calendar, frequencies } from "@/lib/db/schema";
+import {
+  stops,
+  stopTimes,
+  trips,
+  routes,
+  calendar,
+  calendarDates,
+  frequencies,
+} from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
 import { and, eq, inArray, asc } from "drizzle-orm";
 import {
@@ -47,17 +55,27 @@ export async function GET(
   const now = malaysiaNow();
   const nowStr = now.nowStr;
 
-  // Determine which services run today from the calendar.
-  const cal = await db
-    .select()
-    .from(calendar)
-    .where(eq(calendar.feedKey, feedKey));
+  // Determine which services run today from the calendar, applying any
+  // calendar_dates exceptions for today (public holidays / special days).
+  const [cal, calDates] = await Promise.all([
+    db.select().from(calendar).where(eq(calendar.feedKey, feedKey)),
+    db
+      .select()
+      .from(calendarDates)
+      .where(
+        and(
+          eq(calendarDates.feedKey, feedKey),
+          eq(calendarDates.date, now.yyyymmdd),
+        ),
+      ),
+  ]);
 
-  const services = activeServiceIds(cal, now);
+  const services = activeServiceIds(cal, now, calDates);
 
   // Only filter when we have calendar info AND something runs today; otherwise
   // fall back to showing all scheduled departures.
-  const serviceFiltered = cal.length > 0 && services.length > 0;
+  const serviceFiltered =
+    (cal.length > 0 || calDates.length > 0) && services.length > 0;
 
   const conditions = [
     eq(stopTimes.feedKey, feedKey),

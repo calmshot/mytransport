@@ -1609,34 +1609,74 @@ export default function TransitExplorer() {
                 {t("stop.noArrivals")}
               </p>
             ) : (
-              <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
-                {upcoming.map((d) => {
+              <>
+                {/* Prominent "next" hero: the soonest upcoming departure. */}
+                {(() => {
+                  const d = upcoming[0];
                   const tm = d.arrival ?? d.departure;
                   const eta = etaLabel(tm);
                   return (
-                    <li
-                      key={`${d.tripId}:${tm}`}
-                      data-testid="departure-row"
-                      className="flex items-center justify-between gap-2 text-sm"
+                    <div
+                      data-testid="next-arrival"
+                      className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2"
                     >
-                      <span className="min-w-0 truncate">
-                        <span className="font-medium text-slate-900">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                          {t("stop.next")}
+                        </p>
+                        <p className="truncate text-sm font-medium text-slate-900">
                           {d.route?.shortName ?? d.route?.longName ?? d.routeId}
+                          {d.headsign && (
+                            <span className="font-normal text-slate-500">
+                              {" "}
+                              · {d.headsign}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p
+                          className={`text-lg font-bold leading-none ${
+                            eta?.due ? "text-red-600" : "text-blue-700"
+                          }`}
+                        >
+                          {eta ? eta.text : fmtTime(tm)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {fmtTime(tm)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+                <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+                  {upcoming.map((d) => {
+                    const tm = d.arrival ?? d.departure;
+                    const eta = etaLabel(tm);
+                    return (
+                      <li
+                        key={`${d.tripId}:${tm}`}
+                        data-testid="departure-row"
+                        className="flex items-center justify-between gap-2 text-sm"
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="font-medium text-slate-900">
+                            {d.route?.shortName ?? d.route?.longName ?? d.routeId}
+                          </span>
+                          {d.headsign && (
+                            <span className="text-slate-500"> {d.headsign}</span>
+                          )}
                         </span>
-                        {d.headsign && (
-                          <span className="text-slate-500"> {d.headsign}</span>
-                        )}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-right">
-                        {eta && (
-                          <span
-                            className={`mr-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${
-                              eta.due
-                                ? "bg-red-100 text-red-700"
-                                : "bg-green-100 text-green-700"
-                            }`}
-                          >
-                            {eta.text}
+                        <span className="shrink-0 whitespace-nowrap text-right">
+                          {eta && (
+                            <span
+                              className={`mr-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${
+                                eta.due
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-green-100 text-green-700"
+                              }`}
+                            >
+                              {eta.text}
                           </span>
                         )}
                         <span className="tabular-nums text-slate-500">
@@ -1646,7 +1686,8 @@ export default function TransitExplorer() {
                     </li>
                   );
                 })}
-              </ul>
+                </ul>
+              </>
             )}
             <p className="mt-2 text-[10px] text-slate-400">
               {stopInfo.headwayBased

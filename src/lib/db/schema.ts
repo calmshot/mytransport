@@ -113,6 +113,25 @@ export const calendar = pgTable(
 );
 
 /**
+ * GTFS calendar_dates.txt: per-date service exceptions (public holidays /
+ * special days). `exceptionType` 1 = service added on that date, 2 = removed.
+ * Applied on top of calendar.txt when resolving which services run today.
+ */
+export const calendarDates = pgTable(
+  "calendar_dates",
+  {
+    feedKey: text("feed_key").notNull(),
+    serviceId: text("service_id").notNull(),
+    date: text("date").notNull(), // YYYYMMDD
+    exceptionType: integer("exception_type"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.feedKey, t.serviceId, t.date] }),
+    index("calendar_dates_idx").on(t.feedKey, t.date),
+  ],
+);
+
+/**
  * GTFS frequencies.txt: headway-based service. Each row says a template trip
  * repeats every `headwaySecs` between `startTime` and `endTime`. Metro/LRT feeds
  * (e.g. Rapid Rail KL) use this instead of enumerating every trip in stop_times,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { stops, stopTimes, trips, routes, calendar } from "@/lib/db/schema";
+import { stops, stopTimes, trips, routes, calendar, calendarDates } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -57,12 +57,21 @@ export async function GET(req: NextRequest) {
   }
 
   const now = malaysiaNow();
-  const cal = await db
-    .select()
-    .from(calendar)
-    .where(eq(calendar.feedKey, feedKey));
-  const services = activeServiceIds(cal, now);
-  const serviceFiltered = cal.length > 0 && services.length > 0;
+  const [cal, calDates] = await Promise.all([
+    db.select().from(calendar).where(eq(calendar.feedKey, feedKey)),
+    db
+      .select()
+      .from(calendarDates)
+      .where(
+        and(
+          eq(calendarDates.feedKey, feedKey),
+          eq(calendarDates.date, now.yyyymmdd),
+        ),
+      ),
+  ]);
+  const services = activeServiceIds(cal, now, calDates);
+  const serviceFiltered =
+    (cal.length > 0 || calDates.length > 0) && services.length > 0;
 
   // Self-join stop_times: the same trip must call at `from` (sa) and then, at a
   // later sequence, at `to` (sb).

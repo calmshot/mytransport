@@ -70,6 +70,9 @@ async function wipeFeed(feedKey: string) {
   await db.delete(schema.routes).where(eq(schema.routes.feedKey, feedKey));
   await db.delete(schema.stops).where(eq(schema.stops.feedKey, feedKey));
   await db.delete(schema.calendar).where(eq(schema.calendar.feedKey, feedKey));
+  await db
+    .delete(schema.calendarDates)
+    .where(eq(schema.calendarDates.feedKey, feedKey));
 }
 
 async function loadFeed(feed: FeedDef) {
@@ -139,6 +142,23 @@ async function loadFeed(feed: FeedDef) {
     endDate: str(r.end_date),
   }));
 
+  // Per-date service exceptions (public holidays / special days).
+  const seenCalDate = new Set<string>();
+  const calendarDates = readCsv(zip, "calendar_dates.txt")
+    .map((r) => ({
+      feedKey,
+      serviceId: r.service_id,
+      date: r.date,
+      exceptionType: num(r.exception_type),
+    }))
+    .filter((c) => {
+      if (!c.serviceId || !c.date) return false;
+      const k = `${c.serviceId}|${c.date}`;
+      if (seenCalDate.has(k)) return false;
+      seenCalDate.add(k);
+      return true;
+    });
+
   // Headway-based service (metro/LRT). De-dupe on (trip_id, start_time) since
   // that's our composite key.
   const seenFreq = new Set<string>();
@@ -161,7 +181,7 @@ async function loadFeed(feed: FeedDef) {
   console.log(
     `[${feedKey}] parsed routes=${routes.length} stops=${stops.length} ` +
       `trips=${trips.length} stop_times=${stopTimes.length} shapes=${shapes.length} ` +
-      `frequencies=${frequencies.length}`,
+      `frequencies=${frequencies.length} calendar_dates=${calendarDates.length}`,
   );
 
   await wipeFeed(feedKey);
@@ -171,6 +191,7 @@ async function loadFeed(feed: FeedDef) {
   await chunkedInsert(schema.stopTimes, stopTimes);
   await chunkedInsert(schema.shapes, shapes);
   await chunkedInsert(schema.calendar, calendar);
+  await chunkedInsert(schema.calendarDates, calendarDates);
   await chunkedInsert(schema.frequencies, frequencies);
   console.log(`[${feedKey}] done.`);
 }

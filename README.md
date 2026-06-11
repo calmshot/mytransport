@@ -263,8 +263,9 @@ clear button, geolocation, AR view, and responsive layout.
   stations), and the route **line** can't be drawn (no shape).
 - **Traffic status** is a rough flow estimate from live vehicle speeds, not a
   traffic provider.
-- Stop departures are filtered to **today's service** via the GTFS `calendar`.
-  `calendar_dates` exceptions (public holidays) are **not yet loaded**.
+- Stop departures are filtered to **today's service** via the GTFS `calendar`,
+  with `calendar_dates` exceptions (public holidays / special days) applied on
+  top — so holiday timetables are reflected when the feed provides them.
 - **Headway (frequency) schedules** — metro/LRT feeds (e.g. Rapid Rail
   KL: LRT/MRT/Monorail) don't enumerate every trip in `stop_times`; they ship a
   `frequencies.txt` (a template trip + a headway per time window). The ETL loads

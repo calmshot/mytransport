@@ -57,31 +57,49 @@ export interface CalendarRow {
   endDate: string | null;
 }
 
+/** A GTFS calendar_dates row (per-date exception). */
+export interface CalendarDateRow {
+  serviceId: string;
+  date: string; // YYYYMMDD
+  exceptionType: number | null; // 1 = added, 2 = removed
+}
+
 /**
- * Service IDs running on the given Malaysia date. Note: `calendar_dates`
- * exceptions (public holidays) are not loaded, so those aren't reflected.
+ * Service IDs running on the given Malaysia date. Applies calendar.txt weekday
+ * flags + date range, then overlays calendar_dates exceptions for that date
+ * (type 1 adds a service, type 2 removes it) — so public-holiday timetables are
+ * reflected. Pass an empty `exceptions` array to ignore them.
  */
 export function activeServiceIds(
   cal: CalendarRow[],
   now: Pick<MalaysiaNow, "yyyymmdd" | "dow">,
+  exceptions: CalendarDateRow[] = [],
 ): string[] {
   const { yyyymmdd, dow } = now;
-  return cal
-    .filter((c) => {
-      const runsToday =
-        (dow === 0 && c.sun === 1) ||
-        (dow === 1 && c.mon === 1) ||
-        (dow === 2 && c.tue === 1) ||
-        (dow === 3 && c.wed === 1) ||
-        (dow === 4 && c.thu === 1) ||
-        (dow === 5 && c.fri === 1) ||
-        (dow === 6 && c.sat === 1);
-      if (!runsToday) return false;
-      if (c.startDate && yyyymmdd < c.startDate) return false;
-      if (c.endDate && yyyymmdd > c.endDate) return false;
-      return true;
-    })
-    .map((c) => c.serviceId);
+  const active = new Set(
+    cal
+      .filter((c) => {
+        const runsToday =
+          (dow === 0 && c.sun === 1) ||
+          (dow === 1 && c.mon === 1) ||
+          (dow === 2 && c.tue === 1) ||
+          (dow === 3 && c.wed === 1) ||
+          (dow === 4 && c.thu === 1) ||
+          (dow === 5 && c.fri === 1) ||
+          (dow === 6 && c.sat === 1);
+        if (!runsToday) return false;
+        if (c.startDate && yyyymmdd < c.startDate) return false;
+        if (c.endDate && yyyymmdd > c.endDate) return false;
+        return true;
+      })
+      .map((c) => c.serviceId),
+  );
+  for (const e of exceptions) {
+    if (e.date !== yyyymmdd) continue;
+    if (e.exceptionType === 1) active.add(e.serviceId);
+    else if (e.exceptionType === 2) active.delete(e.serviceId);
+  }
+  return [...active];
 }
 
 /** "HH:MM:SS" (GTFS hours may exceed 24) → seconds since midnight, or null. */

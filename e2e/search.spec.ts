@@ -76,10 +76,15 @@ test.describe("Search", () => {
       page.getByRole("heading", { name: "KL SENTRAL" }),
     ).toBeVisible();
     await expect(page.getByTestId("departure-row")).toHaveCount(2);
-    await expect(page.getByText("12:15")).toBeVisible();
+    await expect(page.getByText("12:15").first()).toBeVisible();
     await expect(page.getByText("12:45")).toBeVisible();
     // Live arrival countdown (now=12:00, arrivals 12:15/12:45).
-    await expect(page.getByText("in 15 min")).toBeVisible();
+    await expect(page.getByText("in 15 min").first()).toBeVisible();
+    // Prominent "Next" hero highlights the soonest departure.
+    const hero = page.getByTestId("next-arrival");
+    await expect(hero).toBeVisible();
+    await expect(hero).toContainText("Next");
+    await expect(hero).toContainText("in 15 min");
     // Approximate live ETA from vehicle positions, with direction.
     await expect(page.getByTestId("eta-row")).toHaveCount(1);
     await expect(page.getByText("~3 min")).toBeVisible();
