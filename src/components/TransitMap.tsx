@@ -846,6 +846,28 @@ export default function TransitMap({
     });
     mapRef.current = map;
 
+    // The remote vector style is fetched over the network; on a flaky/slow
+    // first page load that request can stall or fail, so MapLibre never fires
+    // "load" and the map stays blank. Swallow transient errors and, if the
+    // style still hasn't loaded after a moment, re-request it a few times so
+    // the map recovers on its own instead of needing a manual refresh.
+    map.on("error", () => {
+      /* transient tile/style error — the watchdog below retries the style */
+    });
+    let styleTries = 0;
+    const styleWatchdog = window.setInterval(() => {
+      if (readyRef.current || !mapRef.current || styleTries >= 3) {
+        window.clearInterval(styleWatchdog);
+        return;
+      }
+      styleTries += 1;
+      try {
+        map.setStyle(STYLE_URL, { diff: false });
+      } catch {
+        /* ignore — will retry on the next tick */
+      }
+    }, 3500);
+
     // The map container can mount at 0 height while the flex / responsive
     // layout settles (or when its 50vh section is briefly collapsed); MapLibre
     // then captures a 0x0 canvas and shows nothing until forced to repaint.
@@ -861,6 +883,7 @@ export default function TransitMap({
     const lastFixAt = lastFixAtRef.current;
     const lastAlong = lastAlongRef.current;
     return () => {
+      window.clearInterval(styleWatchdog);
       ro.disconnect();
       map.remove();
       mapRef.current = null;
