@@ -171,14 +171,12 @@ function metersBetween(
 type LngLat = { lng: number; lat: number };
 
 /**
- * Estimate a vehicle's CURRENT position by projecting its last fix forward by
- * (speed × age). When a route is drawn and the vehicle is on it, the projection
- * advances ALONG the route polyline (so the dot stays on the line, and we return
- * the along-distance so the caller can keep motion forward-only); otherwise it
- * goes straight along the heading. We deliberately UNDER-project (factor < 1) so
- * the estimate trails the true position slightly — that way a fresh fix lands
- * ahead of the dot and it corrects *forwards*, never backwards. Returns the raw
- * fix when we can't project (no heading, near-stationary, no timestamp).
+ * Estimate a vehicle's CURRENT position. When a route is drawn and the vehicle
+ * is near it, we snap the dot ONTO the route line and (if it's moving with a
+ * heading) advance it forward by speed × age to dead-reckon where it is now —
+ * staying on the line. We deliberately UNDER-project (factor < 1) so the dot
+ * trails slightly and corrects forwards, not backwards. With no route to follow
+ * we just show the raw GPS fix (on the road) rather than guessing off-road.
  */
 function projectForward(
   v: Vehicle,
@@ -217,36 +215,14 @@ function projectForward(
     }
   }
 
-  // Off-route (or no route drawn): project straight along the heading if moving,
-  // else show the raw fix.
-  if (!moving) {
-    return { lng: v.lon, lat: v.lat, along: null, heading: hasHeading ? brg! : null };
-  }
-  const ageSec = Math.min(
-    Math.max(estEpochMs / 1000 - v.timestamp!, 0),
-    PROJ_MAX_AGE_S,
-  );
-  const dist = Math.min((spd! / 3.6) * ageSec * PROJ_UNDERSHOOT, PROJ_MAX_M);
-  if (dist < 1) return { lng: v.lon, lat: v.lat, along: null, heading: brg! };
-  const R = 6_371_000;
-  const br = (brg! * Math.PI) / 180;
-  const lat1 = (v.lat * Math.PI) / 180;
-  const lon1 = (v.lon * Math.PI) / 180;
-  const dr = dist / R;
-  const lat2 = Math.asin(
-    Math.sin(lat1) * Math.cos(dr) + Math.cos(lat1) * Math.sin(dr) * Math.cos(br),
-  );
-  const lon2 =
-    lon1 +
-    Math.atan2(
-      Math.sin(br) * Math.sin(dr) * Math.cos(lat1),
-      Math.cos(dr) - Math.sin(lat1) * Math.sin(lat2),
-    );
+  // No route geometry to follow → show the raw GPS fix (which is on the road),
+  // rather than projecting it off-road in a straight line. We only dead-reckon
+  // when we can keep the dot on the drawn route.
   return {
-    lng: (lon2 * 180) / Math.PI,
-    lat: (lat2 * 180) / Math.PI,
+    lng: v.lon,
+    lat: v.lat,
     along: null,
-    heading: brg!,
+    heading: hasHeading ? brg! : null,
   };
 }
 
@@ -873,7 +849,10 @@ export default function TransitMap({
           geometry: { type: "Point", coordinates: [s.lon as number, s.lat as number] },
         })),
     });
-  }, [route]);
+    // Re-sync markers now that the route geometry changed, so on-route vehicles
+    // snap onto the line immediately instead of waiting for the next poll.
+    renderMarkers();
+  }, [route, renderMarkers]);
 
   // Fly to target.
   useEffect(() => {
