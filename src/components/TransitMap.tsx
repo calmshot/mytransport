@@ -187,41 +187,49 @@ function projectForward(
 ): { lng: number; lat: number; along: number | null; heading: number | null } {
   const spd = v.speed; // km/h (data.gov.my feeds report km/h)
   const brg = v.bearing;
-  if (
-    spd == null ||
-    spd < PROJ_MIN_SPEED_KMH ||
-    brg == null ||
-    brg === 0 ||
-    v.timestamp == null
-  ) {
-    return { lng: v.lon, lat: v.lat, along: null, heading: null };
-  }
-  const ageSec = Math.min(
-    Math.max(estEpochMs / 1000 - v.timestamp, 0),
-    PROJ_MAX_AGE_S,
-  );
-  const dist = Math.min((spd / 3.6) * ageSec * PROJ_UNDERSHOOT, PROJ_MAX_M);
-  if (dist < 1) return { lng: v.lon, lat: v.lat, along: null, heading: null };
+  const hasHeading = brg != null && brg !== 0;
+  const moving =
+    spd != null && spd >= PROJ_MIN_SPEED_KMH && hasHeading && v.timestamp != null;
 
-  // Prefer advancing along the drawn route so the dot never leaves the line.
+  // If the vehicle is near the drawn route, render it ON the route line — even
+  // when we can't project it forward (stopped, or no heading like KTMB). This
+  // keeps the dot on the route instead of snapping to a noisy raw GPS point.
   if (route && route.pts.length >= 2) {
     const snap = snapToPath(route, v.lon, v.lat);
     if (snap.perp <= VEH_ON_ROUTE_PERP_M) {
-      // Travel direction = whichever way along the route matches the heading.
       const routeHdg = routeHeadingAt(route, snap.along);
-      const fwd = headingDelta(brg, routeHdg) <= 90;
+      const fwd = !hasHeading || headingDelta(brg!, routeHdg) <= 90;
+      let dist = 0;
+      if (moving) {
+        const ageSec = Math.min(
+          Math.max(estEpochMs / 1000 - v.timestamp!, 0),
+          PROJ_MAX_AGE_S,
+        );
+        dist = Math.min((spd! / 3.6) * ageSec * PROJ_UNDERSHOOT, PROJ_MAX_M);
+      }
       const along = snap.along + (fwd ? dist : -dist);
       const p = routePosAt(route, along);
-      // Arrow follows the route's direction of travel (so it matches the motion
-      // along the line, not the noisy raw GPS bearing).
-      const heading = ((fwd ? routeHdg : routeHdg + 180) % 360 + 360) % 360;
+      // Arrow follows the route's travel direction (only when we know heading).
+      const heading = hasHeading
+        ? ((fwd ? routeHdg : routeHdg + 180) % 360 + 360) % 360
+        : null;
       return { lng: p.lng, lat: p.lat, along, heading };
     }
   }
 
-  // Off-route: straight-line projection along the heading.
+  // Off-route (or no route drawn): project straight along the heading if moving,
+  // else show the raw fix.
+  if (!moving) {
+    return { lng: v.lon, lat: v.lat, along: null, heading: hasHeading ? brg! : null };
+  }
+  const ageSec = Math.min(
+    Math.max(estEpochMs / 1000 - v.timestamp!, 0),
+    PROJ_MAX_AGE_S,
+  );
+  const dist = Math.min((spd! / 3.6) * ageSec * PROJ_UNDERSHOOT, PROJ_MAX_M);
+  if (dist < 1) return { lng: v.lon, lat: v.lat, along: null, heading: brg! };
   const R = 6_371_000;
-  const br = (brg * Math.PI) / 180;
+  const br = (brg! * Math.PI) / 180;
   const lat1 = (v.lat * Math.PI) / 180;
   const lon1 = (v.lon * Math.PI) / 180;
   const dr = dist / R;
@@ -238,7 +246,7 @@ function projectForward(
     lng: (lon2 * 180) / Math.PI,
     lat: (lat2 * 180) / Math.PI,
     along: null,
-    heading: brg,
+    heading: brg!,
   };
 }
 
@@ -248,7 +256,8 @@ interface RoutePath {
   cum: number[];
 }
 
-const VEH_ON_ROUTE_PERP_M = 80; // vehicle must be this close to follow the line
+const VEH_ON_ROUTE_PERP_M = 110; // within this of the line → treat as on-route
+                                 // (forgiving of GPS noise + shape/road offset)
 
 /** Snap a point to a polyline; perpendicular distance + distance ALONG it. */
 function snapToPath(path: RoutePath, lng: number, lat: number) {
