@@ -659,6 +659,20 @@ export default function TransitExplorer() {
     [activeFeed],
   );
 
+  // Community conditions for a clicked vehicle (shown in its map popup).
+  const fetchVehicleStatus = useCallback(
+    async (v: Vehicle): Promise<{ status: string; votes: number }[]> => {
+      if (!activeFeed) return [];
+      const res = await fetch(
+        `/api/community?feed=${encodeURIComponent(activeFeed)}&vehicle=${encodeURIComponent(v.id)}`,
+      );
+      if (!res.ok) return [];
+      const data = await res.json();
+      return data.statuses ?? [];
+    },
+    [activeFeed],
+  );
+
   // Poll vehicles for the active feed. Markers from the previous feed are
   // cleared in the selection handlers (selectFeed) before this runs.
   useEffect(() => {
@@ -1607,6 +1621,7 @@ export default function TransitExplorer() {
           selectedStop={selectedStop}
           onVehicleClick={openVehicleRoute}
           onVehicleNextStop={fetchVehicleNextStop}
+          onVehicleStatus={fetchVehicleStatus}
           onRouteStopClick={openRouteStop}
           flyTo={flyTo}
           vehicleType={activeFeedDef?.type ?? "bus"}

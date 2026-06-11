@@ -61,4 +61,26 @@ test.describe("Community vehicle status", () => {
       reopened.locator('[data-testid="status-vote"][data-status="crowded"]'),
     ).toBeDisabled();
   });
+
+  test("shows reported conditions in the vehicle's map popup", async ({
+    page,
+  }) => {
+    await expect(page.locator(".veh-marker").first()).toBeVisible();
+    // Seed a community report for the first vehicle (KTMB T001) via page JS so
+    // it goes through the mocked endpoint.
+    await page.evaluate(() =>
+      fetch("/api/community", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feed: "ktmb", vehicle: "T001", status: "crowded" }),
+      }),
+    );
+
+    await page.locator(".veh-marker").first().click();
+
+    const popup = page.locator(".maplibregl-popup");
+    await expect(popup).toBeVisible();
+    await expect(popup).toContainText("Conditions");
+    await expect(popup).toContainText("Crowded");
+  });
 });

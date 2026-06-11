@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import maplibregl, { Map as MlMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Vehicle } from "@/lib/realtime";
+import { STATUS_BY_ID } from "@/lib/communityStatus";
 
 export interface RouteShape {
   shape: { lat: number; lon: number }[];
@@ -35,6 +36,10 @@ interface Props {
   onVehicleClick?: (vehicle: Vehicle) => void;
   /** Resolves the next stop for a clicked vehicle (shown in its popup). */
   onVehicleNextStop?: (vehicle: Vehicle) => Promise<VehicleInfo | null>;
+  /** Resolves community-reported conditions for a clicked vehicle (popup). */
+  onVehicleStatus?: (
+    vehicle: Vehicle,
+  ) => Promise<{ status: string; votes: number }[]>;
   /** Called when one of the drawn route stops is clicked. */
   onRouteStopClick?: (stop: {
     stopId: string;
@@ -60,7 +65,8 @@ function escapeHtml(s: string): string {
   );
 }
 
-/** Build the vehicle popup markup, optionally with a next-stop line/state. */
+/** Build the vehicle popup markup, optionally with a next-stop line/state and
+ *  community-reported conditions. */
 function vehiclePopupHtml(
   v: Vehicle,
   vehicleType: "rail" | "bus",
@@ -68,6 +74,7 @@ function vehiclePopupHtml(
     | { state: "loading" }
     | { state: "error" }
     | { state: "done"; info: VehicleInfo | null },
+  community?: { status: string; votes: number }[],
 ): string {
   const head = `<strong>${escapeHtml(v.label ?? v.id)}</strong>${
     v.routeId ? ` · route ${escapeHtml(v.routeId)}` : ""
@@ -121,6 +128,22 @@ function vehiclePopupHtml(
       );
     } else {
       lines.push(`<span style="color:#64748b">Next stop unavailable</span>`);
+    }
+  }
+
+  // Community-reported conditions (top few by votes), shown only if any exist.
+  if (community && community.length) {
+    const chips = community
+      .slice(0, 3)
+      .map((c) => {
+        const def = STATUS_BY_ID[c.status];
+        if (!def) return null;
+        return `${def.icon} ${escapeHtml(def.label)} <span style="color:#94a3b8">(${c.votes})</span>`;
+      })
+      .filter(Boolean)
+      .join(" · ");
+    if (chips) {
+      lines.push(`<span style="color:#64748b">Conditions:</span> ${chips}`);
     }
   }
 
@@ -405,6 +428,7 @@ export default function TransitMap({
   selectedStop,
   onVehicleClick,
   onVehicleNextStop,
+  onVehicleStatus,
   onRouteStopClick,
   flyTo,
   vehicleType = "bus",
@@ -429,11 +453,14 @@ export default function TransitMap({
   const onVehicleClickRef = useRef<Props["onVehicleClick"]>(onVehicleClick);
   const onVehicleNextStopRef =
     useRef<Props["onVehicleNextStop"]>(onVehicleNextStop);
+  const onVehicleStatusRef =
+    useRef<Props["onVehicleStatus"]>(onVehicleStatus);
   const onRouteStopClickRef =
     useRef<Props["onRouteStopClick"]>(onRouteStopClick);
   // Monotonic token per vehicle so a stale next-stop fetch can't overwrite a
   // newer one's popup.
   const nextStopReqRef = useRef<Map<string, number>>(new Map());
+  const communityReqRef = useRef<Map<string, number>>(new Map());
   // Per-marker tween state for smooth movement, and the rAF handle driving it.
   const animsRef = useRef<
     Map<
@@ -587,39 +614,49 @@ export default function TransitMap({
           if (!current) return;
           onVehicleClickRef.current?.(current);
 
-          // Populate the popup's "next stop" line (clicking opens the popup).
           const popup = markersRef.current.get(v.id)?.getPopup();
-          const fetchNext = onVehicleNextStopRef.current;
           if (!popup) return;
-          if (!fetchNext) {
-            popup.setHTML(vehiclePopupHtml(current, vehicleTypeRef.current));
-            return;
+          const type = vehicleTypeRef.current;
+          const fetchNext = onVehicleNextStopRef.current;
+          const fetchStatus = onVehicleStatusRef.current;
+
+          // The popup shows the next stop and community conditions, each fetched
+          // independently; keep both pieces of state and re-render on either.
+          let nextState: Parameters<typeof vehiclePopupHtml>[2] = fetchNext
+            ? { state: "loading" }
+            : undefined;
+          let community: { status: string; votes: number }[] | undefined;
+          const render = () =>
+            popup.setHTML(vehiclePopupHtml(current, type, nextState, community));
+          render();
+
+          if (fetchNext) {
+            const token = (nextStopReqRef.current.get(v.id) ?? 0) + 1;
+            nextStopReqRef.current.set(v.id, token);
+            fetchNext(current)
+              .then((info) => {
+                if (nextStopReqRef.current.get(v.id) !== token) return;
+                nextState = { state: "done", info };
+                render();
+              })
+              .catch(() => {
+                if (nextStopReqRef.current.get(v.id) !== token) return;
+                nextState = { state: "error" };
+                render();
+              });
           }
-          popup.setHTML(
-            vehiclePopupHtml(current, vehicleTypeRef.current, {
-              state: "loading",
-            }),
-          );
-          const token = (nextStopReqRef.current.get(v.id) ?? 0) + 1;
-          nextStopReqRef.current.set(v.id, token);
-          fetchNext(current)
-            .then((info) => {
-              if (nextStopReqRef.current.get(v.id) !== token) return;
-              popup.setHTML(
-                vehiclePopupHtml(current, vehicleTypeRef.current, {
-                  state: "done",
-                  info,
-                }),
-              );
-            })
-            .catch(() => {
-              if (nextStopReqRef.current.get(v.id) !== token) return;
-              popup.setHTML(
-                vehiclePopupHtml(current, vehicleTypeRef.current, {
-                  state: "error",
-                }),
-              );
-            });
+
+          if (fetchStatus) {
+            const ct = (communityReqRef.current.get(v.id) ?? 0) + 1;
+            communityReqRef.current.set(v.id, ct);
+            fetchStatus(current)
+              .then((tallies) => {
+                if (communityReqRef.current.get(v.id) !== ct) return;
+                community = tallies;
+                render();
+              })
+              .catch(() => {});
+          }
         });
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([target.lng, target.lat])
@@ -888,6 +925,7 @@ export default function TransitMap({
   useEffect(() => {
     onVehicleClickRef.current = onVehicleClick;
     onVehicleNextStopRef.current = onVehicleNextStop;
+    onVehicleStatusRef.current = onVehicleStatus;
     onRouteStopClickRef.current = onRouteStopClick;
     vehiclesRef.current = vehicles;
     vehicleTypeRef.current = vehicleType;
@@ -902,6 +940,7 @@ export default function TransitMap({
     serverNow,
     onVehicleClick,
     onVehicleNextStop,
+    onVehicleStatus,
     onRouteStopClick,
     renderMarkers,
   ]);
