@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { routes, trips, shapes, stopTimes, stops } from "@/lib/db/schema";
 import { getFeed } from "@/lib/agencies";
 import { getVehicles } from "@/lib/realtime";
-import { and, eq, inArray, asc, or, ilike, sql } from "drizzle-orm";
+import { and, eq, inArray, asc, or, ilike } from "drizzle-orm";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,6 +67,7 @@ export async function GET(
   const { feed: feedKey, routeId: rawRouteId } = await params;
   const routeId = decodeURIComponent(rawRouteId);
   const wantShape = req.nextUrl.searchParams.get("shape");
+  const wantTrip = req.nextUrl.searchParams.get("trip");
   if (!getFeed(feedKey)) {
     return NextResponse.json({ error: "unknown feed" }, { status: 404 });
   }
@@ -109,37 +110,65 @@ export async function GET(
     .from(trips)
     .where(and(eq(trips.feedKey, feedKey), eq(trips.routeId, resolvedRouteId)));
 
-  // Pick a representative trip — the one with the MOST stops, so the preview
-  // shows the full line (rail "trips" can be partial runs). When a specific
-  // shape is requested (a direction from the live-vehicle list), restrict to
-  // trips on that shape. Prefer trips that carry a shape so the line still
-  // draws, unless the route has none (e.g. KTMB ships no shapes).
+  // Per-trip stop count + first/last stop, so we can pick a representative trip
+  // and enumerate destination variants (short-turns). One pass over the route's
+  // stop_times.
   const tripIds = routeTrips.map((t) => t.tripId);
-  const stopCounts = new Map<string, number>();
+  const tripAgg = new Map<
+    string,
+    { count: number; firstSeq: number; firstStop: string; lastSeq: number; lastStop: string }
+  >();
   if (tripIds.length) {
-    const countRows = await db
-      .select({ tripId: stopTimes.tripId, n: sql<number>`count(*)` })
+    const stRows = await db
+      .select({ tripId: stopTimes.tripId, seq: stopTimes.seq, stopId: stopTimes.stopId })
       .from(stopTimes)
       .where(
         and(eq(stopTimes.feedKey, feedKey), inArray(stopTimes.tripId, tripIds)),
-      )
-      .groupBy(stopTimes.tripId);
-    for (const r of countRows) stopCounts.set(r.tripId, Number(r.n));
+      );
+    for (const r of stRows) {
+      const a = tripAgg.get(r.tripId);
+      if (!a) {
+        tripAgg.set(r.tripId, {
+          count: 1,
+          firstSeq: r.seq,
+          firstStop: r.stopId,
+          lastSeq: r.seq,
+          lastStop: r.stopId,
+        });
+      } else {
+        a.count += 1;
+        if (r.seq < a.firstSeq) {
+          a.firstSeq = r.seq;
+          a.firstStop = r.stopId;
+        }
+        if (r.seq > a.lastSeq) {
+          a.lastSeq = r.seq;
+          a.lastStop = r.stopId;
+        }
+      }
+    }
   }
   const stopCountOf = (t: (typeof routeTrips)[number]) =>
-    stopCounts.get(t.tripId) ?? 0;
+    tripAgg.get(t.tripId)?.count ?? 0;
 
-  let candidates = routeTrips;
-  if (wantShape) {
-    const onShape = routeTrips.filter((t) => t.shapeId === wantShape);
-    if (onShape.length) candidates = onShape;
+  // Pick the representative trip to DRAW: an explicit ?trip wins, else restrict
+  // to ?shape if given, else the longest overall (preferring shaped trips so a
+  // line still draws on feeds that have shapes).
+  let repTrip: (typeof routeTrips)[number] | null = null;
+  if (wantTrip) repTrip = routeTrips.find((t) => t.tripId === wantTrip) ?? null;
+  if (!repTrip) {
+    let candidates = routeTrips;
+    if (wantShape) {
+      const onShape = routeTrips.filter((t) => t.shapeId === wantShape);
+      if (onShape.length) candidates = onShape;
+    }
+    const shaped = candidates.filter((t) => t.shapeId);
+    const pool = shaped.length ? shaped : candidates;
+    repTrip =
+      pool.length > 0
+        ? pool.reduce((best, t) => (stopCountOf(t) > stopCountOf(best) ? t : best))
+        : null;
   }
-  const shaped = candidates.filter((t) => t.shapeId);
-  const pool = shaped.length ? shaped : candidates;
-  const repTrip =
-    pool.length > 0
-      ? pool.reduce((best, t) => (stopCountOf(t) > stopCountOf(best) ? t : best))
-      : null;
 
   // Shape polyline.
   let shape: { lat: number; lon: number }[] = [];
@@ -203,6 +232,47 @@ export async function GET(
   );
   const flow = await liveFlow(feedKey, flowKeys);
 
+  // Destination variants (short-turns): one representative trip per
+  // (origin, terminus) pattern — origin+terminus also distinguishes direction —
+  // so the UI can offer a picker to draw e.g. a train that terminates early
+  // instead of running the whole line. Labels come from first/last stop names.
+  const variantByKey = new Map<string, { tripId: string; count: number }>();
+  for (const t of routeTrips) {
+    const a = tripAgg.get(t.tripId);
+    if (!a) continue;
+    const key = `${a.firstStop}|${a.lastStop}`;
+    const cur = variantByKey.get(key);
+    if (!cur || a.count > cur.count) variantByKey.set(key, { tripId: t.tripId, count: a.count });
+  }
+  const variantTripIds = [...variantByKey.values()].map((v) => v.tripId);
+  const endpointStopIds = [
+    ...new Set(
+      variantTripIds.flatMap((tid) => {
+        const a = tripAgg.get(tid);
+        return a ? [a.firstStop, a.lastStop] : [];
+      }),
+    ),
+  ];
+  const endpointNames = new Map<string, string | null>();
+  if (endpointStopIds.length) {
+    const rows = await db
+      .select({ stopId: stops.stopId, name: stops.name })
+      .from(stops)
+      .where(and(eq(stops.feedKey, feedKey), inArray(stops.stopId, endpointStopIds)));
+    for (const r of rows) endpointNames.set(r.stopId, r.name);
+  }
+  const variants = variantTripIds
+    .map((tid) => {
+      const a = tripAgg.get(tid)!;
+      return {
+        tripId: tid,
+        origin: endpointNames.get(a.firstStop) ?? a.firstStop,
+        destination: endpointNames.get(a.lastStop) ?? a.lastStop,
+        stops: a.count,
+      };
+    })
+    .sort((x, y) => y.stops - x.stops);
+
   return NextResponse.json({
     feedKey,
     feedName: getFeed(feedKey)?.name,
@@ -211,5 +281,7 @@ export async function GET(
     shape,
     stops: orderedStops,
     flow,
+    variants,
+    selectedTripId: repTrip?.tripId ?? null,
   });
 }

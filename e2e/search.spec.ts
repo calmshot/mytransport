@@ -62,6 +62,52 @@ test.describe("Search", () => {
     await expect(page.locator("select")).toHaveValue("prasarana-rapid-bus-kl");
   });
 
+  test("offers destination variants (short-turns) and redraws on pick", async ({
+    page,
+  }) => {
+    // A route that runs the full line plus a short-turn terminating early.
+    await page.route("**/api/routes/**", (route) => {
+      const trip = new URL(route.request().url()).searchParams.get("trip");
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          feedKey: "ktmb",
+          route: { feedKey: "ktmb", routeId: "KTM1", shortName: "KTM1", longName: "Seremban Line", type: 2, color: null },
+          shape: [],
+          stops: [
+            { stopId: "s1", name: "BATU CAVES", lat: 3.2378, lon: 101.6812, seq: 1 },
+            { stopId: "s2", name: "KL SENTRAL", lat: 3.1342, lon: 101.6861, seq: 2 },
+            { stopId: "s3", name: "SEREMBAN", lat: 2.7258, lon: 101.9424, seq: 3 },
+          ],
+          flow: { level: "unknown", avgKmh: null, sample: 0 },
+          variants: [
+            { tripId: "full", origin: "BATU CAVES", destination: "SEREMBAN", stops: 27 },
+            { tripId: "short", origin: "BATU CAVES", destination: "MIDVALLEY", stops: 10 },
+          ],
+          selectedTripId: trip ?? "full",
+        }),
+      });
+    });
+
+    const input = page.getByPlaceholder("Search routes or stops…");
+    await input.fill("seremban");
+    await page.getByTestId("route-result").first().click();
+
+    const picker = page.getByTestId("route-variants");
+    await expect(picker).toBeVisible();
+    const chips = picker.getByTestId("route-variant");
+    await expect(chips).toHaveCount(2);
+    await expect(chips.filter({ hasText: "SEREMBAN" })).toHaveAttribute("aria-pressed", "true");
+
+    // Pick the short-turn → it refetches with ?trip= and becomes the active one.
+    const tripReq = page.waitForRequest(/\/api\/routes\/.+[?&]trip=short/);
+    await chips.filter({ hasText: "MIDVALLEY" }).click();
+    await tripReq;
+    await expect(chips.filter({ hasText: "MIDVALLEY" })).toHaveAttribute("aria-pressed", "true");
+    await expect(chips.filter({ hasText: "SEREMBAN" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("clicking a stop result pins the stop and selects its feed", async ({
     page,
   }) => {

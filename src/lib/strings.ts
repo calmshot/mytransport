@@ -61,6 +61,8 @@ const STR: Record<string, string> = {
   "feed.cached": "cached",
   "feed.noRealtime": "No realtime feed for this service (schedule only).",
   arView: "AR View (camera)",
+  "variants.label": "Destination variants",
+  "variants.to": "To",
   "ar.noGeo": "Location isn't available on this device.",
   "ar.denied": "Location permission denied. Allow location to use AR.",
   attribution:

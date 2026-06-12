@@ -51,6 +51,14 @@ interface StopResult {
   feedName: string;
 }
 
+/** A destination variant of a route (a distinct origin→terminus pattern). */
+interface RouteVariant {
+  tripId: string;
+  origin: string | null;
+  destination: string | null;
+  stops: number;
+}
+
 /** A recently opened (or favourited) route/stop, persisted to localStorage. */
 type SavedItem =
   | { kind: "route"; item: RouteResult }
@@ -295,6 +303,11 @@ export default function TransitExplorer() {
   >("idle");
   const [nearbyError, setNearbyError] = useState<string | null>(null);
   const [route, setRoute] = useState<RouteShape | null>(null);
+  // Destination variants (short-turns) for the drawn route, and which one's
+  // trip is currently shown, so the user can switch between e.g. a full run and
+  // a train that terminates early.
+  const [routeVariants, setRouteVariants] = useState<RouteVariant[]>([]);
+  const [routeTripId, setRouteTripId] = useState<string | null>(null);
   // Which route is currently drawn (feed + routeId), so the view can be encoded
   // in the URL for shareable deep links. Mirrors `route` being non-null.
   const [routeView, setRouteView] = useState<{
@@ -770,6 +783,8 @@ export default function TransitExplorer() {
       setRoute(null);
       setRouteView(null);
       setRouteFlow(null);
+      setRouteVariants([]);
+      setRouteTripId(null);
       setSelectedStop(null);
       setStopInfo(null);
       setSelectedVehicle(null);
@@ -791,6 +806,8 @@ export default function TransitExplorer() {
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
       setRouteView({ feedKey: r.feedKey, routeId: r.routeId });
       setRouteFlow(data.flow ?? null);
+      setRouteVariants(data.variants ?? []);
+      setRouteTripId(data.selectedTripId ?? null);
     } catch {
       flashRouteMsg(t("route.loadError"));
     } finally {
@@ -846,6 +863,8 @@ export default function TransitExplorer() {
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
       setRouteView({ feedKey: activeFeed, routeId: v.routeId });
       setRouteFlow(data.flow ?? null);
+      setRouteVariants(data.variants ?? []);
+      setRouteTripId(data.selectedTripId ?? null);
     } catch {
       flashRouteMsg(t("route.loadError"));
     } finally {
@@ -876,6 +895,8 @@ export default function TransitExplorer() {
       setRoute(null);
       setRouteView(null);
       setRouteFlow(null);
+      setRouteVariants([]);
+      setRouteTripId(null);
       return;
     }
     setPreviewedEtaKey(key);
@@ -899,6 +920,33 @@ export default function TransitExplorer() {
       setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
       setRouteView({ feedKey: activeFeed, routeId });
       setRouteFlow(data.flow ?? null);
+      setRouteVariants(data.variants ?? []);
+      setRouteTripId(data.selectedTripId ?? null);
+    } catch {
+      flashRouteMsg(t("route.loadError"));
+    } finally {
+      setMapLoading(null);
+    }
+  }
+
+  // Redraw the currently-shown route for a chosen destination variant (a
+  // short-turn). Keeps the route view; just swaps which trip's stops/shape draw.
+  async function selectRouteVariant(tripId: string) {
+    if (!routeView || tripId === routeTripId) return;
+    setMapLoading(t("loading.route"));
+    try {
+      const res = await fetch(
+        `/api/routes/${encodeURIComponent(routeView.feedKey)}/${encodeURIComponent(routeView.routeId)}?trip=${encodeURIComponent(tripId)}`,
+      );
+      if (!res.ok) {
+        flashRouteMsg(t("route.loadError"));
+        return;
+      }
+      const data = await res.json();
+      setRoute({ shape: data.shape ?? [], stops: data.stops ?? [] });
+      setRouteFlow(data.flow ?? null);
+      setRouteVariants(data.variants ?? []);
+      setRouteTripId(data.selectedTripId ?? null);
     } catch {
       flashRouteMsg(t("route.loadError"));
     } finally {
@@ -1756,6 +1804,39 @@ export default function TransitExplorer() {
             className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-md bg-slate-900/85 px-3 py-1.5 text-xs text-white shadow-lg"
           >
             {routeMsg}
+          </div>
+        )}
+        {/* Destination variants (short-turns): tap to draw a train that runs the
+            full line vs one that terminates early. */}
+        {route && routeVariants.length > 1 && (
+          <div
+            data-testid="route-variants"
+            aria-label={t("variants.label")}
+            className="absolute left-1/2 top-3 z-10 flex max-w-[92%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-full bg-white/95 px-2 py-1.5 shadow-lg ring-1 ring-black/10"
+          >
+            <span className="shrink-0 pl-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              {t("variants.to")}
+            </span>
+            {routeVariants.map((v) => {
+              const active = v.tripId === routeTripId;
+              return (
+                <button
+                  key={v.tripId}
+                  type="button"
+                  onClick={() => selectRouteVariant(v.tripId)}
+                  data-testid="route-variant"
+                  aria-pressed={active}
+                  title={`${v.origin ?? "?"} → ${v.destination ?? "?"} · ${v.stops} stops`}
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-blue-600 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {v.destination ?? "?"}
+                </button>
+              );
+            })}
           </div>
         )}
         {route &&
