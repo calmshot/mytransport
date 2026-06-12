@@ -188,6 +188,42 @@ export async function GET(
     }
   }
 
+  // Fill in a destination for departures whose trip carries no trip_headsign
+  // (e.g. KTMB), derived from that trip's LAST stop. This surfaces short-turn
+  // services — trains on the same line that terminate early (e.g. at Sungai
+  // Gadut instead of Pulau Sebang) — which the schedule encodes only via each
+  // trip's final stop.
+  const needDest = [...new Set(resolved.filter((d) => !d.headsign).map((d) => d.tripId))];
+  if (needDest.length) {
+    const stRows = await db
+      .select({ tripId: stopTimes.tripId, seq: stopTimes.seq, stopId: stopTimes.stopId })
+      .from(stopTimes)
+      .where(
+        and(eq(stopTimes.feedKey, feedKey), inArray(stopTimes.tripId, needDest)),
+      );
+    const lastByTrip = new Map<string, { seq: number; stopId: string }>();
+    for (const r of stRows) {
+      const cur = lastByTrip.get(r.tripId);
+      if (!cur || r.seq > cur.seq) lastByTrip.set(r.tripId, { seq: r.seq, stopId: r.stopId });
+    }
+    const destStopIds = [...new Set([...lastByTrip.values()].map((x) => x.stopId))];
+    const destName = new Map<string, string | null>();
+    if (destStopIds.length) {
+      const nameRows = await db
+        .select({ stopId: stops.stopId, name: stops.name })
+        .from(stops)
+        .where(and(eq(stops.feedKey, feedKey), inArray(stops.stopId, destStopIds)));
+      for (const n of nameRows) destName.set(n.stopId, n.name);
+    }
+    const destByTrip = new Map<string, string | null>();
+    for (const [tripId, last] of lastByTrip) {
+      destByTrip.set(tripId, destName.get(last.stopId) ?? last.stopId);
+    }
+    resolved = resolved.map((d) =>
+      d.headsign ? d : { ...d, headsign: destByTrip.get(d.tripId) ?? null },
+    );
+  }
+
   const routeIds = [...new Set(resolved.map((d) => d.routeId))];
   const routeRows = routeIds.length
     ? await db
