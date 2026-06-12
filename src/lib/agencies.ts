@@ -35,6 +35,9 @@ export interface FeedDef {
   staticUrl: string;
   /** Realtime vehicle-position protobuf endpoint, or null if unavailable. */
   realtimeUrl: string | null;
+  /** Set when the published GTFS is known to be a partial timetable, so the UI
+   *  can warn that the schedule may be incomplete. */
+  partialSchedule?: boolean;
 }
 
 export const FEEDS: FeedDef[] = [
@@ -46,6 +49,9 @@ export const FEEDS: FeedDef[] = [
     type: "rail",
     staticUrl: `${BASE}/gtfs-static/ktmb`,
     realtimeUrl: `${BASE}/gtfs-realtime/vehicle-position/ktmb`,
+    // KTMB's open-data GTFS publishes only a subset of Komuter trips, so a
+    // stop's scheduled list is often far shorter than the real timetable.
+    partialSchedule: true,
   },
 
   // ---- Prasarana (category-based) ----

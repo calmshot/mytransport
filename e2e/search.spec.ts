@@ -153,6 +153,8 @@ test.describe("Search", () => {
     await expect(page.getByTestId("eta-row")).toHaveCount(1);
     await expect(page.getByText("~3 min")).toBeVisible();
     await expect(page.getByText("→ Pulau Sebang")).toBeVisible();
+    // KTMB open data is partial, so a caveat is shown.
+    await expect(page.getByTestId("partial-schedule-note")).toBeVisible();
 
     // Clearing the stop hides the panel.
     await page.getByRole("button", { name: "Clear stop" }).click();

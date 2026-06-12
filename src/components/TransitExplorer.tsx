@@ -33,6 +33,7 @@ interface Feed {
   region: string;
   type: "rail" | "bus";
   hasRealtime: boolean;
+  partialSchedule?: boolean;
 }
 
 interface RouteResult {
@@ -1753,6 +1754,15 @@ export default function TransitExplorer() {
                   ? t("stop.arrivalsNote.filtered")
                   : t("stop.arrivalsNote.unfiltered")}
             </p>
+            {feeds.find((f) => f.feedKey === stopInfo.feedKey)
+              ?.partialSchedule && (
+              <p
+                data-testid="partial-schedule-note"
+                className="mt-1 rounded bg-amber-50 px-2 py-1 text-[10px] text-amber-700"
+              >
+                {t("stop.partialSchedule")}
+              </p>
+            )}
           </div>
         )}
 

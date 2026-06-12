@@ -44,6 +44,8 @@ const STR: Record<string, string> = {
     "Next arrivals · scheduled (not live GPS); may include other service days.",
   "stop.arrivalsNote.headway":
     "Next trains · estimated from the published frequency (headway) timetable, not live GPS.",
+  "stop.partialSchedule":
+    "Heads up: KTMB's open data lists only some trains, so this schedule is likely incomplete.",
   "eta.heading": "Live · approaching — tap to preview route",
   "eta.view": "View route",
   "eta.showing": "Showing route — tap to hide",

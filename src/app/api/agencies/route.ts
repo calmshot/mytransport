@@ -13,6 +13,7 @@ export async function GET() {
       region: f.region,
       type: f.type,
       hasRealtime: !!f.realtimeUrl,
+      partialSchedule: !!f.partialSchedule,
     })),
   });
 }

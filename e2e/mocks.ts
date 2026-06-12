@@ -33,6 +33,7 @@ export const FEEDS = [
     region: "Nationwide",
     type: "rail",
     hasRealtime: true,
+    partialSchedule: true,
   },
   {
     feedKey: "prasarana-rapid-rail-kl",
